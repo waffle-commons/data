@@ -21,7 +21,6 @@ use function sprintf;
 
 use const JSON_PRETTY_PRINT;
 use const JSON_THROW_ON_ERROR;
-use const LOCK_EX;
 
 /**
  * Flat-file JSON document store (RFC-022 §4.3).

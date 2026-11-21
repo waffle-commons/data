@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e7fa6c8fdf6b953d846b6ecea721f65a",
+    "content-hash": "9cd1dc75d24506f419edb11eca894616",
     "packages": [
         {
             "name": "psr/cache",
@@ -639,6 +639,58 @@
                 "source": "https://github.com/waffle-commons/contracts/tree/main"
             },
             "time": "2026-11-05T01:25:55+00:00"
+        },
+        {
+            "name": "waffle-commons/utils",
+            "version": "dev-main",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/waffle-commons/utils.git",
+                "reference": "20b706720b752f95506ebd60c0861a402706bb7a"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/waffle-commons/utils/zipball/20b706720b752f95506ebd60c0861a402706bb7a",
+                "reference": "20b706720b752f95506ebd60c0861a402706bb7a",
+                "shasum": ""
+            },
+            "require": {
+                "php": "^8.5",
+                "psr/clock": "^1.0",
+                "waffle-commons/contracts": "self.version"
+            },
+            "require-dev": {
+                "carthage-software/mago": "^1.59",
+                "cyclonedx/cyclonedx-php-composer": "^6.2",
+                "igor-php/igor-php": "^0.10.1",
+                "php-mock/php-mock-phpunit": "^2.16",
+                "phpunit/phpunit": "^12.5",
+                "vimeo/psalm": "^6.20"
+            },
+            "default-branch": true,
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Waffle\\Commons\\Utils\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Leslie Petrimaux",
+                    "email": "contact@waffle-commons.cloud"
+                }
+            ],
+            "description": "Stateless, pure-function helpers shared across the Waffle Commons ecosystem: no I/O, no per-process state, safe to use across FrankenPHP worker requests.",
+            "support": {
+                "issues": "https://github.com/waffle-commons/utils/issues",
+                "source": "https://github.com/waffle-commons/utils/tree/main"
+            },
+            "time": "2026-11-05T01:31:09+00:00",
+            "published-time": "2026-11-05T01:31:14+00:00"
         }
     ],
     "packages-dev": [
@@ -6293,7 +6345,8 @@
     "aliases": [],
     "minimum-stability": "stable",
     "stability-flags": {
-        "waffle-commons/contracts": 20
+        "waffle-commons/contracts": 20,
+        "waffle-commons/utils": 20
     },
     "prefer-stable": false,
     "prefer-lowest": false,
@@ -6302,5 +6355,5 @@
         "ext-pdo": "*"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }

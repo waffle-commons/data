@@ -9,19 +9,15 @@ use Waffle\Commons\Contracts\Data\Query\QueryInterface;
 use Waffle\Commons\Data\Evaluation\InMemoryEvaluator;
 use Waffle\Commons\Data\Exception\DatabaseException;
 use Waffle\Commons\Data\Hydrator\RowNormaliser;
+use Waffle\Commons\Utils\File\AtomicFile;
 
-use function bin2hex;
 use function dirname;
 use function file_get_contents;
-use function file_put_contents;
 use function is_dir;
 use function is_file;
 use function json_encode;
 use function mb_trim;
-use function random_bytes;
-use function rename;
 use function sprintf;
-use function unlink;
 
 use const JSON_PRETTY_PRINT;
 use const JSON_THROW_ON_ERROR;
@@ -116,25 +112,15 @@ final class JsonFileStore
             throw new DatabaseException(sprintf('JSON store directory "%s" does not exist.', $directory));
         }
 
-        // Unique-per-writer temp name beside its target so the rename stays atomic;
-        // bin2hex(random_bytes(6)) gives an unpredictable suffix (DX-01). A missing
-        // entropy source surfaces as the store's own DatabaseException.
+        // Whole or not at all, under an exclusive lock (utils' AtomicFile: an unpredictable temporary name
+        // beside its target, removed on failure). A missing entropy source surfaces as the store's own exception.
         try {
-            $suffix = bin2hex(random_bytes(6));
+            $written = AtomicFile::write($path, $json, lock: true);
         } catch (\Random\RandomException) {
             throw new DatabaseException('Unable to generate a unique temp name for the JSON store.');
         }
-        $temp = $path . '.tmp.' . $suffix;
-        if (file_put_contents($temp, $json, LOCK_EX) === false) {
-            throw new DatabaseException(sprintf('Failed to write the JSON store temp file "%s".', $temp));
-        }
 
-        if (!rename($temp, $path)) {
-            // Best-effort cleanup so a failed swap does not litter orphan temps.
-            if (is_file($temp)) {
-                unlink($temp);
-            }
-
+        if (!$written) {
             throw new DatabaseException(sprintf('Failed to atomically replace the JSON store "%s".', $path));
         }
     }

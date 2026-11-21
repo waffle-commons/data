@@ -148,41 +148,32 @@ final class QueryWarmerTest extends AbstractTestCase
         static::assertFileExists($nested);
     }
 
-    public function testUnwritableArtifactFileRaisesWarmupException(): void
+    /**
+     * A write the filesystem refuses (here, the artifact path is a directory, so the rename fails) raises the
+     * warmer's own exception and leaves no temporary file behind (utils' AtomicFile cleans up).
+     */
+    public function testAnArtifactThatCannotBeWrittenRaisesWarmupExceptionAndLeavesNoTemporaryFile(): void
     {
-        $writes = $this->getFunctionMock(self::WARMUP_NAMESPACE, 'file_put_contents');
-        $writes->expects($this->once())->willReturn(false);
+        $target = $this->cacheFile();
+        mkdir($target, 0o755, true);
 
         $warmer = new QueryWarmer(
             queries: ['ping' => Query::select('id')->from('ping')],
             compiler: new SQLCompiler(),
-            cacheFile: $this->cacheFile(),
+            cacheFile: $target,
         );
 
-        $this->expectException(WarmupException::class);
-        $this->expectExceptionMessageMatches('/Unable to write the warmup artifact/');
+        try {
+            $warmer->warmUp();
+            static::fail('The artifact was written.');
+        } catch (WarmupException $exception) {
+            static::assertMatchesRegularExpression('/Unable to write the warmup artifact/', $exception->getMessage());
+        } finally {
+            $leftovers = glob(dirname($target) . '/*.tmp');
+            rmdir($target);
+        }
 
-        $warmer->warmUp();
-    }
-
-    public function testFailedAtomicRenameCleansUpAndRaisesWarmupException(): void
-    {
-        $renames = $this->getFunctionMock(self::WARMUP_NAMESPACE, 'rename');
-        $renames->expects($this->once())->willReturn(false);
-
-        $unlinks = $this->getFunctionMock(self::WARMUP_NAMESPACE, 'unlink');
-        $unlinks->expects($this->once())->willReturn(true);
-
-        $warmer = new QueryWarmer(
-            queries: ['ping' => Query::select('id')->from('ping')],
-            compiler: new SQLCompiler(),
-            cacheFile: $this->cacheFile(),
-        );
-
-        $this->expectException(WarmupException::class);
-        $this->expectExceptionMessageMatches('/Unable to publish the warmup artifact/');
-
-        $warmer->warmUp();
+        static::assertSame([], $leftovers === false ? [] : $leftovers);
     }
 
     public function testPrimesOpcacheWhenAvailableOnTheCli(): void

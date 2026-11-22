@@ -15,6 +15,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-A05-01 (MEDIUM, data).
 - S-A05-02 (MEDIUM, data).
 - S-A10-03 (LOW, data).
+- S-A03-04 (LOW, data).
 
 ### Added
 - `MongoDriverSession` sends a server time limit (`maxTimeMS`) with every find: the new optional `maxTimeMs` constructor argument, 30 000 ms by default, 0 for none.

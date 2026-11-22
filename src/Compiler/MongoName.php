@@ -11,25 +11,26 @@ use function preg_match;
 use function str_starts_with;
 
 /**
- * The allow-list every Mongo collection and field name passes before it becomes
- * a namespace or a BSON key, as the SQL, CQL and GraphQL compilers check theirs:
- * a name starting with `$` would otherwise be read as a query operator (`$expr`,
- * `$where`). Dotted names stay allowed, one checked segment per level, so nested
- * document paths keep working.
+ * The check every Mongo collection and field name passes before it becomes a
+ * namespace or a BSON key. It refuses only what is dangerous or ambiguous: a
+ * segment starting with `$` (read as a query operator: `$expr`, `$where`), an
+ * empty segment, NUL and other control characters or whitespace, and a
+ * collection in the reserved `system.` namespace. Every other name Mongo takes
+ * stays legal (`first-name`, `prénom`, `2fa`), and dotted names stay allowed,
+ * one checked segment per level, so nested document paths keep working.
+ *
+ * @internal Used by the Mongo compiler and repository; not part of the
+ *           component's public API.
  */
 final readonly class MongoName
 {
-    /**
-     * One segment of a (possibly dotted) name. The `D` modifier keeps `$` from
-     * matching before a trailing newline.
-     */
-    private const string SEGMENT_PATTERN = '/^[a-zA-Z_][a-zA-Z0-9_]*$/D';
+    /** ASCII control characters, space and DEL: never part of a safe name. */
+    private const string FORBIDDEN_PATTERN = '/[\x00-\x20\x7F]/';
 
     /**
-     * Validate a collection name: dotted segments of ASCII letters, digits and
-     * underscores, never a reserved `system.` collection.
+     * Validate a collection name, never a reserved `system.` collection.
      *
-     * @throws InvalidArgumentException When the name falls outside the allow-list.
+     * @throws InvalidArgumentException When the name is refused.
      */
     public static function collection(string $collection): string
     {
@@ -45,7 +46,7 @@ final readonly class MongoName
      * Validate a field name or dotted field path, so it can never act as an
      * operator key in a filter, projection, sort or written document.
      *
-     * @throws InvalidArgumentException When a segment falls outside the allow-list.
+     * @throws InvalidArgumentException When a segment is refused.
      */
     public static function field(string $field): string
     {
@@ -55,18 +56,22 @@ final readonly class MongoName
     }
 
     /**
-     * @throws InvalidArgumentException When a segment is empty or holds a
-     *         character outside the ASCII letter/digit/underscore allow-list.
+     * @throws InvalidArgumentException When a segment is empty, starts with `$`,
+     *         or holds a control character or whitespace.
      */
     private static function check(string $name, string $label): void
     {
         foreach (explode('.', $name) as $segment) {
-            if (preg_match(self::SEGMENT_PATTERN, $segment) !== 1) {
+            if (
+                $segment === ''
+                || str_starts_with($segment, '$')
+                || preg_match(self::FORBIDDEN_PATTERN, $segment) !== 0
+            ) {
                 throw new InvalidArgumentException(
                     'Invalid Mongo '
                     . $label
-                    . ' name: each dotted segment must start with an ASCII letter or '
-                    . 'underscore and contain only ASCII letters, digits, and underscores.',
+                    . ' name: no dotted segment may be empty, start with "$", or hold a control character or '
+                    . 'whitespace.',
                 );
             }
         }

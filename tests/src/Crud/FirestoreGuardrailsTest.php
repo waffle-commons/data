@@ -21,6 +21,8 @@ use WaffleTests\Commons\Data\Fixture\PersonMapper;
 use WaffleTests\Commons\Data\Fixture\PersonRow;
 use WaffleTests\Commons\Data\Fixture\TraversalIdPersonMapper;
 
+use function str_repeat;
+
 /**
  * The three Firestore guardrails (RFC-022 §4.2).
  *
@@ -104,6 +106,33 @@ final class FirestoreGuardrailsTest extends AbstractTestCase
         yield 'blank' => [''];
         yield 'whitespace' => [' 7'];
         yield 'encoded slash' => ['a%2Fb'];
+        yield 'single dot' => ['.'];
+        yield 'encoded dot segment' => ['%2e%2e'];
+        yield 'reserved' => ['__name__'];
+        yield 'over 1500 bytes' => [str_repeat('a', 1501)];
+        yield 'NUL' => ["a\0b"];
+        yield 'trailing newline' => ["7\n"];
+        yield 'invalid UTF-8' => ["a\xFFb"];
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function legalDocumentIds(): iterable
+    {
+        yield 'email' => ['ada+news@example.com'];
+        yield 'dots' => ['a.b'];
+        yield 'colon and equals' => ['k:v=1'];
+        yield 'non-ASCII' => ['prénom'];
+        yield 'inner space' => ['New York'];
+        yield 'underscores, not reserved' => ['__a'];
+        yield 'at the limit' => [str_repeat('é', 750)];
+    }
+
+    #[DataProvider('legalDocumentIds')]
+    public function testDocumentIdsFirestoreAcceptsPassUnchanged(string $id): void
+    {
+        self::assertSame($id, FirestoreScope::documentId($id));
     }
 
     #[DataProvider('hostileDocumentIds')]

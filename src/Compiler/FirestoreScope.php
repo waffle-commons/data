@@ -6,10 +6,14 @@ namespace Waffle\Commons\Data\Compiler;
 
 use InvalidArgumentException;
 
+use function mb_check_encoding;
 use function mb_trim;
 use function preg_match;
+use function rawurldecode;
 use function rawurlencode;
 use function sprintf;
+use function str_contains;
+use function strlen;
 
 /**
  * Builds and validates the *only* two collection paths a Firestore document may
@@ -26,6 +30,15 @@ use function sprintf;
 final readonly class FirestoreScope
 {
     private const string SEGMENT_PATTERN = '/^[A-Za-z0-9_-]+$/D';
+
+    /** Firestore's own limit on a document id. */
+    private const int MAX_DOCUMENT_ID_BYTES = 1500;
+
+    /**
+     * A reserved `__.*__` id, a control character (C0 or DEL), or whitespace at
+     * either edge.
+     */
+    private const string UNSAFE_DOCUMENT_ID_PATTERN = '/^__.*__$|[\x00-\x1F\x7F]|^\s|\s$/sD';
 
     private function __construct(
         public string $path,
@@ -61,23 +74,42 @@ final readonly class FirestoreScope
     }
 
     /**
-     * Validate a document id with the same segment whitelist as the path, so an
-     * id can never add a segment to the scoped collection (no `/`, no `..`, no
-     * percent-encoded separator). The id is returned unchanged: it is checked
+     * Validate a document id against Firestore's own rules, so an id can never
+     * add a segment to the scoped collection: it must be valid UTF-8 of 1 to
+     * {@see self::MAX_DOCUMENT_ID_BYTES} bytes, hold no `/`, not be `.` or `..`,
+     * not match the reserved `__.*__`, and hold no control character or edge
+     * whitespace. Its percent-decoded form is held to the same rules, so an
+     * encoded separator (`%2F`, `%2e%2e`) is refused too. Any other id passes
+     * (an email, `a.b`, `k:v=1`, non-ASCII), returned unchanged: it is checked
      * exactly as the caller gave it, never trimmed into a different id.
      *
-     * @throws InvalidArgumentException When $id is blank or contains anything
-     *                                  outside the safe segment whitelist.
+     * @throws InvalidArgumentException When $id breaks one of those rules.
      */
     public static function documentId(string $id): string
     {
-        if (preg_match(self::SEGMENT_PATTERN, $id) !== 1) {
-            throw new InvalidArgumentException(
-                'Firestore document id must be a single segment; only [A-Za-z0-9_-] are allowed.',
-            );
+        foreach ([$id, rawurldecode($id)] as $form) {
+            if (!self::isSafeDocumentId($form)) {
+                throw new InvalidArgumentException(
+                    'Firestore document id must be 1 to 1500 bytes of valid UTF-8, hold no "/", control character '
+                    . 'or edge whitespace, and not be ".", "..", or a reserved "__.*__" id.',
+                );
+            }
         }
 
         return $id;
+    }
+
+    private static function isSafeDocumentId(string $id): bool
+    {
+        return (
+            $id !== ''
+            && strlen($id) <= self::MAX_DOCUMENT_ID_BYTES
+            && $id !== '.'
+            && $id !== '..'
+            && !str_contains($id, '/')
+            && mb_check_encoding($id, 'UTF-8')
+            && preg_match(self::UNSAFE_DOCUMENT_ID_PATTERN, $id) === 0
+        );
     }
 
     /**

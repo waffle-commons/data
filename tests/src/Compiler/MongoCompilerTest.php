@@ -149,6 +149,35 @@ final class MongoCompilerTest extends AbstractTestCase
         yield 'operator collection' => [Query::select()->from('$cmd')];
         yield 'collection with a space' => [Query::select()->from('a b')];
         yield 'system collection' => [Query::select()->from('system.users')];
+        yield 'operator collection segment' => [Query::select()->from('app.$cmd')];
+        yield 'NUL in a field' => [Query::select()->from('t')->where(Criteria::eq("na\0me", 1))];
+        yield 'leading dot' => [Query::select()->from('t')->where(Criteria::eq('.a', 1))];
+        yield 'trailing dot' => [Query::select()->from('t')->where(Criteria::eq('a.', 1))];
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function legalNameProvider(): iterable
+    {
+        yield 'hyphen' => ['first-name'];
+        yield 'non-ASCII' => ['prénom'];
+        yield 'leading digit' => ['2fa'];
+        yield 'hyphenated collection-style' => ['user-events'];
+        yield 'dollar inside' => ['price$usd'];
+        yield 'dotted path' => ['address.zip-code'];
+    }
+
+    #[DataProvider('legalNameProvider')]
+    public function testNamesMongoAcceptsStayAllowed(string $name): void
+    {
+        $compiled = new MongoCompiler()->compile(
+            Query::select($name)->from($name)->where(Criteria::eq($name, 1))->orderBy($name),
+        );
+
+        self::assertSame($name, $compiled->collection);
+        self::assertSame([$name => ['$eq' => 1]], $compiled->filter);
+        self::assertSame([$name => 1], $compiled->options->projection);
     }
 
     #[DataProvider('hostileNameProvider')]

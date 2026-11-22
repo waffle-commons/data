@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Waffle\Commons\Contracts\Data\Enum\Direction;
 use Waffle\Commons\Contracts\Data\Enum\Operator;
+use Waffle\Commons\Contracts\Data\Query\QueryInterface;
 use Waffle\Commons\Data\Compiler\CompiledMongoQuery;
 use Waffle\Commons\Data\Compiler\MongoCompiler;
 use Waffle\Commons\Data\Compiler\MongoFindOptions;
@@ -126,5 +127,68 @@ final class MongoCompilerTest extends AbstractTestCase
         $this->expectException(InvalidArgumentException::class);
 
         new MongoCompiler()->compile(Query::select()->where(Criteria::eq('a', 1)));
+    }
+
+    /**
+     * @return iterable<string, array{QueryInterface}>
+     */
+    public static function hostileNameProvider(): iterable
+    {
+        yield 'operator filter key' => [Query::select()
+            ->from('t')
+            ->where(Criteria::in('$expr', ['$a', '$b']))];
+        yield 'operator inside a path' => [Query::select()->from('t')->where(Criteria::eq('a.$where', 1))];
+        yield 'empty path segment' => [Query::select()->from('t')->where(Criteria::eq('a..b', 1))];
+        yield 'trailing newline' => [Query::select()->from('t')->where(Criteria::eq("name\n", 1))];
+        yield 'operator projection' => [Query::select('$where')->from('t')];
+        yield 'operator sort key' => [Query::select()->from('t')->orderBy('$natural')];
+        yield 'operator collection' => [Query::select()->from('$cmd')];
+        yield 'collection with a space' => [Query::select()->from('a b')];
+        yield 'system collection' => [Query::select()->from('system.users')];
+    }
+
+    #[DataProvider('hostileNameProvider')]
+    public function testHostileNamesAreRejected(QueryInterface $query): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new MongoCompiler()->compile($query);
+    }
+
+    public function testDottedFieldPathsStayAllowed(): void
+    {
+        $compiled = new MongoCompiler()->compile(
+            Query::select('address.city')->from('users')->where(Criteria::eq('address.zip', '75001')),
+        );
+
+        self::assertSame(['address.zip' => ['$eq' => '75001']], $compiled->filter);
+        self::assertSame(['address.city' => 1], $compiled->options->projection);
+    }
+
+    public function testLikeCollapsesRunsOfWildcards(): void
+    {
+        $compiled = new MongoCompiler()->compile(
+            Query::select()->from('u')->where(Criteria::like('name', '%%jo%%%n%')),
+        );
+
+        self::assertSame(['name' => ['$regex' => '^.*jo.*n.*$']], $compiled->filter);
+    }
+
+    public function testLikeWithTooManyWildcardsIsRejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new MongoCompiler()->compile(Query::select()->from('u')->where(Criteria::like('name', '%a%a%a%a%a%a%a%a%b')));
+    }
+
+    public function testOverlongLikePatternIsRejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new MongoCompiler()->compile(
+            Query::select()
+                ->from('u')
+                ->where(Criteria::like('name', str_repeat('a', 257))),
+        );
     }
 }

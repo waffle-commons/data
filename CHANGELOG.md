@@ -11,6 +11,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-B1-02 (MEDIUM, queue).
 - S-B1-07 (LOW, queue).
 - S-B1-08 (LOW, queue).
+- S-A01-04 (MEDIUM, data).
 
 ### Changed
 - Depends on `waffle-commons/utils` (allowed by the perimeter): the warmup artifact and the JSON store are written through its `AtomicFile` (an unpredictable temporary name, removed on failure).

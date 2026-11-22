@@ -273,7 +273,7 @@ final class FirestoreRepository implements WritableRepositoryInterface
         try {
             $this->assertAuthenticated();
 
-            $row = $this->client->getDocument($this->scope->path, (string) $id);
+            $row = $this->client->getDocument($this->scope->path, self::documentId($id));
 
             return $row === null ? null : $this->hydrator->hydrate($row);
         } catch (Throwable $error) {
@@ -300,7 +300,7 @@ final class FirestoreRepository implements WritableRepositoryInterface
             $id = $this->mapper->identify($entity);
             $this->client->setDocument(
                 $this->scope->path,
-                $id === null ? null : (string) $id,
+                $id === null ? null : self::documentId($id),
                 $this->mapper->toRow($entity),
             );
         } catch (Throwable $error) {
@@ -327,11 +327,26 @@ final class FirestoreRepository implements WritableRepositoryInterface
                 throw new InvalidArgumentException('Cannot delete an entity that carries no identity.');
             }
 
-            $this->client->deleteDocument($this->scope->path, (string) $id);
+            $this->client->deleteDocument($this->scope->path, self::documentId($id));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
             $span->end();
+        }
+    }
+
+    /**
+     * Rule 1 — a document id is one path segment, validated like the scope's
+     * own segments before any client call, so no id can leave the scope.
+     *
+     * @throws SecurityPathViolationException When the id is blank or malformed.
+     */
+    private static function documentId(int|string $id): string
+    {
+        try {
+            return FirestoreScope::documentId((string) $id);
+        } catch (InvalidArgumentException $error) {
+            throw new SecurityPathViolationException($error->getMessage(), null, $error);
         }
     }
 

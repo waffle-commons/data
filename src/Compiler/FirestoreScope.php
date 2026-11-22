@@ -25,7 +25,7 @@ use function sprintf;
  */
 final readonly class FirestoreScope
 {
-    private const string SEGMENT_PATTERN = '/^[A-Za-z0-9_-]+$/';
+    private const string SEGMENT_PATTERN = '/^[A-Za-z0-9_-]+$/D';
 
     private function __construct(
         public string $path,
@@ -58,6 +58,26 @@ final readonly class FirestoreScope
             self::segment($userId, 'userId'),
             self::segment($collection, 'collection'),
         ));
+    }
+
+    /**
+     * Validate a document id with the same segment whitelist as the path, so an
+     * id can never add a segment to the scoped collection (no `/`, no `..`, no
+     * percent-encoded separator). The id is returned unchanged: it is checked
+     * exactly as the caller gave it, never trimmed into a different id.
+     *
+     * @throws InvalidArgumentException When $id is blank or contains anything
+     *                                  outside the safe segment whitelist.
+     */
+    public static function documentId(string $id): string
+    {
+        if (preg_match(self::SEGMENT_PATTERN, $id) !== 1) {
+            throw new InvalidArgumentException(
+                'Firestore document id must be a single segment; only [A-Za-z0-9_-] are allowed.',
+            );
+        }
+
+        return $id;
     }
 
     /**

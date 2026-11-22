@@ -7,7 +7,9 @@ namespace WaffleTests\Commons\Data\Evaluation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Waffle\Commons\Contracts\Data\Enum\Direction;
 use Waffle\Commons\Contracts\Data\Enum\Operator;
+use Waffle\Commons\Data\Compiler\LikeRegex;
 use Waffle\Commons\Data\Evaluation\InMemoryEvaluator;
+use Waffle\Commons\Data\Exception\DatabaseException;
 use Waffle\Commons\Data\Query\Comparison;
 use Waffle\Commons\Data\Query\Criteria;
 use Waffle\Commons\Data\Query\Query;
@@ -15,8 +17,10 @@ use WaffleTests\Commons\Data\AbstractTestCase;
 
 use function array_column;
 use function array_values;
+use function str_repeat;
 
 #[CoversClass(InMemoryEvaluator::class)]
+#[CoversClass(LikeRegex::class)]
 final class InMemoryEvaluatorTest extends AbstractTestCase
 {
     /**
@@ -119,6 +123,28 @@ final class InMemoryEvaluatorTest extends AbstractTestCase
             [2],
             self::ids($evaluator->evaluate(Query::select()->where(Criteria::like('name', '___')), self::people())),
         );
+    }
+
+    public function testAWildcardHeavyLikeOnALongValueStillMatches(): void
+    {
+        // The former greedy regex exhausted PCRE's backtrack limit here and the
+        // failure read as a silent no-match.
+        $rows = [['id' => 1, 'name' => str_repeat('a', 5000) . 'c']];
+        $query = Query::select()->where(Criteria::like('name', '%a%a%a%a%a%a%a%a%c'));
+
+        self::assertSame([1], self::ids(new InMemoryEvaluator()->evaluate($query, $rows)));
+    }
+
+    public function testARegexEngineFailureIsADatabaseExceptionNotANoMatch(): void
+    {
+        // Each lazy step counts towards pcre.backtrack_limit (1 000 000 by
+        // default): a value this long exhausts it, which must not read as a
+        // silent no-match.
+        $rows = [['id' => 1, 'name' => str_repeat('a', 1_000_000)]];
+
+        $this->expectException(DatabaseException::class);
+
+        new InMemoryEvaluator()->evaluate(Query::select()->where(Criteria::like('name', '%b%')), $rows);
     }
 
     public function testLikeOnNonStringValueNeverMatches(): void

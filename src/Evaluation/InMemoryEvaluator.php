@@ -8,15 +8,16 @@ use Waffle\Commons\Contracts\Data\Enum\Direction;
 use Waffle\Commons\Contracts\Data\Enum\Operator;
 use Waffle\Commons\Contracts\Data\Query\ComparisonInterface;
 use Waffle\Commons\Contracts\Data\Query\QueryInterface;
+use Waffle\Commons\Data\Compiler\LikeRegex;
+use Waffle\Commons\Data\Exception\DatabaseException;
 
 use function array_filter;
 use function array_slice;
 use function array_values;
 use function in_array;
 use function is_string;
+use function preg_last_error_msg;
 use function preg_match;
-use function preg_quote;
-use function str_replace;
 use function usort;
 
 /**
@@ -37,16 +38,28 @@ final class InMemoryEvaluator
      * @param list<array<string, int|float|string|bool|null>> $rows
      *
      * @return list<array<string, int|float|string|bool|null>>
+     *
+     * @throws DatabaseException When a `LIKE` pattern cannot be evaluated.
      */
     public function evaluate(QueryInterface $query, array $rows): array
     {
-        $filtered = array_values(array_filter($rows, fn(array $row): bool => $this->matches($query, $row)));
+        $filtered = array_values(array_filter(
+            $rows,
+            /**
+             * @param array<string, int|float|string|bool|null> $row
+             *
+             * @throws DatabaseException When a `LIKE` pattern cannot be evaluated.
+             */
+            fn(array $row): bool => $this->matches($query, $row),
+        ));
 
         return $this->paginate($query, $this->sort($query, $filtered));
     }
 
     /**
      * @param array<string, int|float|string|bool|null> $row
+     *
+     * @throws DatabaseException When a `LIKE` pattern cannot be evaluated.
      */
     private function matches(QueryInterface $query, array $row): bool
     {
@@ -59,6 +72,9 @@ final class InMemoryEvaluator
         return true;
     }
 
+    /**
+     * @throws DatabaseException When a `LIKE` pattern cannot be evaluated.
+     */
     private function satisfies(int|float|string|bool|null $value, ComparisonInterface $comparison): bool
     {
         $operand = $comparison->values[0] ?? null;
@@ -101,6 +117,13 @@ final class InMemoryEvaluator
         };
     }
 
+    /**
+     * The pattern compiles through {@see LikeRegex}, the same linear-cost form
+     * the Mongo compiler sends, so a hostile pattern cannot backtrack.
+     *
+     * @throws DatabaseException When the regex engine fails on the value (a PCRE
+     *         limit), never read as a silent no-match.
+     */
     private function matchesLike(int|float|string|bool|null $value, int|float|string|bool|null $pattern): bool
     {
         // LIKE is a string operation; a non-string column never matches a pattern.
@@ -108,12 +131,11 @@ final class InMemoryEvaluator
             return false;
         }
 
-        $literal = preg_quote($pattern, '/');
-        // HARDEN-03: collapse runs of the multi-char wildcard so a pattern like
-        // "%%%%…" cannot expand to ".*.*.*…" and trigger catastrophic backtracking.
-        $literal = preg_replace('/%+/', '%', $literal) ?? $literal;
+        $matched = preg_match('/' . LikeRegex::compile($pattern) . '/', $value);
 
-        return preg_match('/^' . str_replace(['%', '_'], ['.*', '.'], $literal) . '$/', $value) === 1;
+        return $matched === false
+            ? throw new DatabaseException('The LIKE pattern could not be evaluated: ' . preg_last_error_msg() . '.')
+            : $matched === 1;
     }
 
     /**

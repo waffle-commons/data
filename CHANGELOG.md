@@ -16,8 +16,14 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-A05-02 (MEDIUM, data).
 - S-A10-03 (LOW, data).
 
+### Added
+- `MongoDriverSession` sends a server time limit (`maxTimeMS`) with every find: the new optional `maxTimeMs` constructor argument, 30 000 ms by default, 0 for none.
+
+### Fixed
+- The in-memory `LIKE` (JSON file store, Firestore's in-memory filter) compiles to the same linear-cost regex as the Mongo compiler, and a regex engine failure (a PCRE limit) throws a `DatabaseException` instead of reading as no match.
+
 ### Changed
-- `PDOConnectionPool` keeps the lease policy: its prepared-statement cache moves to `Connection\PreparedStatementCache`, its proof-of-life bookkeeping and ping to `Connection\ConnectionLiveness`, its idle, borrowed and issued handles to `Connection\PdoLeaseBook` (each resettable on its own), and opening and rolling back a handle to `Connection\PdoHandleFactory`; `SQLRepository`'s statement binding, cursor reads, streaming and write transaction move to `Repository\SQLStatementExecutor`. These collaborators, like `Migration\MigrationScriptLocator`, `Migration\MigrationLedgerSession` and `Compiler\MongoName`, are `@internal`. No change of behaviour or public signature (M-data-03).
+- `PDOConnectionPool` keeps the lease policy: its prepared-statement cache moves to `Connection\PreparedStatementCache`, its proof-of-life bookkeeping and ping to `Connection\ConnectionLiveness`, its idle, borrowed and issued handles to `Connection\PdoLeaseBook` (each resettable on its own), and opening and rolling back a handle to `Connection\PdoHandleFactory`; `SQLRepository`'s statement binding, cursor reads, streaming and write transaction move to `Repository\SQLStatementExecutor`. These collaborators, like `Migration\MigrationScriptLocator`, `Migration\MigrationLedgerSession`, `Compiler\MongoName`, `Compiler\MongoLikePattern` and `Compiler\LikeRegex`, are `@internal`. No change of behaviour or public signature (M-data-03).
 - Mongo collection and field names refuse only an empty dotted segment, one starting with `$`, a control character or whitespace, and a `system.` collection; a Firestore document id follows Firestore's own rules (1 to 1500 bytes of UTF-8, no `/`, not `.`, `..` or `__.*__`, no control character or edge whitespace, also once percent-decoded).
 - `MigrationRunner` keeps only the apply, revert and report decisions: script discovery and reading move to `Migration\MigrationScriptLocator`, the ledger reads and the transactional execution to `Migration\MigrationLedgerSession`; no change of behaviour (M-data-01).
 - The repositories read the first hydrated entity with `array_first()` (PHP 8.5) instead of `[0] ?? null`; no change of behaviour (M-data-06).

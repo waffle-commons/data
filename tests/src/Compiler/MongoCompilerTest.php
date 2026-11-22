@@ -204,7 +204,7 @@ final class MongoCompilerTest extends AbstractTestCase
             Query::select()->from('u')->where(Criteria::like('name', '%%jo%%%n%')),
         );
 
-        self::assertSame(['name' => ['$regex' => '^.*jo.*n.*$']], $compiled->filter);
+        self::assertSame(['name' => ['$regex' => '^(?>.*?jo)(?>.*?n).*$']], $compiled->filter);
     }
 
     public function testLikeWithTooManyWildcardsIsRejected(): void

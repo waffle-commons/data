@@ -6,21 +6,23 @@ namespace Waffle\Commons\Data\Compiler;
 
 use InvalidArgumentException;
 
-use function preg_quote;
 use function str_contains;
 use function str_replace;
 use function strlen;
 use function substr_count;
 
 /**
- * Translates a SQL `LIKE` pattern into the anchored PCRE a Mongo `$regex` takes:
- * `%` → `.*`, `_` → `.`, every other character taken literally (PCRE
- * metacharacters escaped), so the pattern can never inject regex behaviour.
+ * Translates a SQL `LIKE` pattern into the anchored PCRE a Mongo `$regex` takes,
+ * through {@see LikeRegex}: every character but `%` and `_` is taken literally,
+ * and the inner wildcards become atomic lazy groups, so the server's work per
+ * scanned document stays linear in the value instead of backtracking through
+ * every split of it.
  *
- * Its cost is bounded too: a run of `%` collapses into one, and a pattern longer
- * than {@see self::MAX_LENGTH} bytes or holding more than
- * {@see self::MAX_WILDCARDS} wildcards is refused, since each `.*` multiplies the
- * backtracking the server does on every document it scans.
+ * The pattern is bounded too: a run of `%` collapses into one, and a pattern
+ * longer than {@see self::MAX_LENGTH} bytes or holding more than
+ * {@see self::MAX_WILDCARDS} wildcards is refused.
+ *
+ * @internal Used by {@see MongoCompiler}; not part of the component's public API.
  */
 final readonly class MongoLikePattern
 {
@@ -50,6 +52,6 @@ final readonly class MongoLikePattern
             );
         }
 
-        return '^' . str_replace(['%', '_'], ['.*', '.'], preg_quote($pattern, '/')) . '$';
+        return LikeRegex::compile($pattern);
     }
 }

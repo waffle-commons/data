@@ -113,6 +113,17 @@ final class FirestoreGuardrailsTest extends AbstractTestCase
         yield 'NUL' => ["a\0b"];
         yield 'trailing newline' => ["7\n"];
         yield 'invalid UTF-8' => ["a\xFFb"];
+        yield 'backslash' => ['..\\..\\users'];
+        yield 'query mark' => ['a?b'];
+        yield 'fragment mark' => ['a#b'];
+        yield 'percent' => ['100%'];
+        yield 'double-encoded slash' => ['a%252Fb'];
+        yield 'division slash U+2215' => ["a\u{2215}b"];
+        yield 'fraction slash U+2044' => ["a\u{2044}b"];
+        yield 'fullwidth solidus U+FF0F' => ["a\u{FF0F}b"];
+        yield 'big solidus U+29F8' => ["a\u{29F8}b"];
+        yield 'leading NBSP' => ["\u{00A0}7"];
+        yield 'trailing ideographic space' => ["7\u{3000}"];
     }
 
     /**
@@ -125,6 +136,8 @@ final class FirestoreGuardrailsTest extends AbstractTestCase
         yield 'colon and equals' => ['k:v=1'];
         yield 'non-ASCII' => ['prénom'];
         yield 'inner space' => ['New York'];
+        yield 'inner NBSP' => ["New\u{00A0}York"];
+        yield 'plus and at' => ['a+b@c'];
         yield 'underscores, not reserved' => ['__a'];
         yield 'at the limit' => [str_repeat('é', 750)];
     }

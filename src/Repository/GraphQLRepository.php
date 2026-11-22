@@ -20,6 +20,8 @@ use Waffle\Commons\Data\Query\Criteria;
 use Waffle\Commons\Data\Query\Query;
 use Waffle\Commons\Data\Telemetry\QueryTracer;
 
+use function array_first;
+
 /**
  * Stateless repository over a GraphQL endpoint (RFC-022 §3 + §4.3): the
  * external service is treated as a virtual database engine. The SQR compiles to
@@ -126,7 +128,7 @@ final class GraphQLRepository implements WritableRepositoryInterface
         $span = $this->queryTracer->open('findOne');
 
         try {
-            return $this->runFind($bounded)[0] ?? null;
+            return array_first($this->runFind($bounded));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -230,7 +232,7 @@ final class GraphQLRepository implements WritableRepositoryInterface
                 ->where(Criteria::eq($mapper->identityField(), $id))
                 ->limit(1);
 
-            return $this->runFind($query)[0] ?? null;
+            return array_first($this->runFind($query));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {

@@ -19,6 +19,7 @@ use Waffle\Commons\Data\Query\Criteria;
 use Waffle\Commons\Data\Query\Query;
 use Waffle\Commons\Data\Telemetry\QueryTracer;
 
+use function array_first;
 use function array_keys;
 
 /**
@@ -124,7 +125,7 @@ final class MongoRepository implements WritableRepositoryInterface
         $span = $this->queryTracer->open('findOne');
 
         try {
-            return $this->runFind($bounded)[0] ?? null;
+            return array_first($this->runFind($bounded));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -232,7 +233,7 @@ final class MongoRepository implements WritableRepositoryInterface
                 ->where(Criteria::eq($mapper->identityField(), $id))
                 ->limit(1);
 
-            return $this->runFind($query)[0] ?? null;
+            return array_first($this->runFind($query));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {

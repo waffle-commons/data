@@ -23,6 +23,8 @@ use Waffle\Commons\Data\Exception\UnauthenticatedAccessException;
 use Waffle\Commons\Data\Hydrator\PropertyHookHydrator;
 use Waffle\Commons\Data\Telemetry\QueryTracer;
 
+use function array_first;
+
 /**
  * Stateless Firestore repository (RFC-022 §3 + §4.2) enforcing the three
  * document-store guardrails by construction:
@@ -231,7 +233,7 @@ final class FirestoreRepository implements WritableRepositoryInterface
         $span = $this->queryTracer->open('findOne');
 
         try {
-            return $this->runFind($query)[0] ?? null;
+            return array_first($this->runFind($query));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {

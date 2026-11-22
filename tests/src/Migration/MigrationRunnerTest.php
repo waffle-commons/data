@@ -13,7 +13,9 @@ use Waffle\Commons\Contracts\Data\Migration\MigrationState;
 use Waffle\Commons\Data\Compiler\SQLDialect;
 use Waffle\Commons\Data\Connection\PDOConnectionPool;
 use Waffle\Commons\Data\Exception\DatabaseException;
+use Waffle\Commons\Data\Migration\MigrationLedgerSession;
 use Waffle\Commons\Data\Migration\MigrationRunner;
+use Waffle\Commons\Data\Migration\MigrationScriptLocator;
 use WaffleTests\Commons\Data\AbstractTestCase;
 use WaffleTests\Commons\Data\Fixture\MigrationsPathConfig;
 
@@ -28,6 +30,8 @@ use function uniqid;
 use function unlink;
 
 #[CoversClass(MigrationRunner::class)]
+#[CoversClass(MigrationLedgerSession::class)]
+#[CoversClass(MigrationScriptLocator::class)]
 final class MigrationRunnerTest extends AbstractTestCase
 {
     private string $migrationsDir = '';

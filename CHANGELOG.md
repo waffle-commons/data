@@ -17,6 +17,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-A10-03 (LOW, data).
 
 ### Changed
+- `MigrationRunner` keeps only the apply, revert and report decisions: script discovery and reading move to `Migration\MigrationScriptLocator`, the ledger reads and the transactional execution to `Migration\MigrationLedgerSession`; no change of behaviour (M-data-01).
 - The repositories read the first hydrated entity with `array_first()` (PHP 8.5) instead of `[0] ?? null`; no change of behaviour (M-data-06).
 - `mixed` is gone from every docblock type in `src/` (the Firestore REST envelope is typed as a shape, the untrusted inputs of `RowNormaliser` and the GraphQL error reader keep the native `array`), and a test keeps it out (M-data-05).
 - Depends on `waffle-commons/utils` (allowed by the perimeter): the warmup artifact and the JSON store are written through its `AtomicFile` (an unpredictable temporary name, removed on failure).

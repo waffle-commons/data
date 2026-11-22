@@ -14,9 +14,12 @@ use RuntimeException;
 use Waffle\Commons\Data\Compiler\SQLCompiler;
 use Waffle\Commons\Data\Compiler\SQLDialect;
 use Waffle\Commons\Data\Compiler\SQLWriteCompiler;
+use Waffle\Commons\Data\Connection\ConnectionLiveness;
 use Waffle\Commons\Data\Connection\PDOConnectionPool;
+use Waffle\Commons\Data\Connection\PreparedStatementCache;
 use Waffle\Commons\Data\Middleware\TransactionIsolationMiddleware;
 use Waffle\Commons\Data\Repository\SQLRepository;
+use Waffle\Commons\Data\Repository\SQLStatementExecutor;
 use WaffleTests\Commons\Data\AbstractTestCase;
 use WaffleTests\Commons\Data\Fixture\AutoIdPersonMapper;
 use WaffleTests\Commons\Data\Fixture\PersonRow;
@@ -42,6 +45,9 @@ use function random_bytes;
  */
 #[CoversClass(TransactionIsolationMiddleware::class)]
 #[CoversClass(PDOConnectionPool::class)]
+#[CoversClass(SQLStatementExecutor::class)]
+#[CoversClass(PreparedStatementCache::class)]
+#[CoversClass(ConnectionLiveness::class)]
 #[AllowMockObjectsWithoutExpectations]
 final class TransactionAffinityIntegrationTest extends AbstractTestCase
 {

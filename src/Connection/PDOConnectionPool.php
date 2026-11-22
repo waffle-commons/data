@@ -17,10 +17,8 @@ use Waffle\Commons\Contracts\Service\ResettableInterface;
 use Waffle\Commons\Data\Exception\DatabaseException;
 
 use function array_fill_keys;
-use function array_intersect_key;
 use function array_keys;
 use function count;
-use function microtime;
 use function spl_object_id;
 use function sprintf;
 
@@ -67,12 +65,8 @@ final class PDOConnectionPool implements RelationalConnectionPoolInterface, Rese
      */
     private array $inUse = [];
 
-    /**
-     * Per-connection prepared-statement cache: connection id → (SQL → handle).
-     *
-     * @var array<int, array<string, PDOStatement>>
-     */
-    private array $statements = [];
+    /** Per-connection prepared-statement cache, cleared on {@see self::reset()}. */
+    private readonly PreparedStatementCache $statements;
 
     /**
      * Underlying-handle ids this pool has issued and not yet discarded (DBAL-03):
@@ -83,15 +77,8 @@ final class PDOConnectionPool implements RelationalConnectionPoolInterface, Rese
      */
     private array $issued = [];
 
-    /**
-     * When each connection was last proven alive, as `microtime(true)`: when it
-     * was created or last answered the ping ([CARRY-01]). Only "proven" counts —
-     * a connection coming back from a lease may be one the request found dead,
-     * and the pool never sees the caller's errors.
-     *
-     * @var array<int, float>
-     */
-    private array $verifiedAt = [];
+    /** When each connection was last proven alive, and the ping ([CARRY-01]). */
+    private readonly ConnectionLiveness $liveness;
 
     /**
      * Request-scoped pinned lease (DBAL-01). While set, {@see self::acquire()}
@@ -129,7 +116,7 @@ final class PDOConnectionPool implements RelationalConnectionPoolInterface, Rese
         private readonly int $maxConnections = 8,
         private readonly string $pingQuery = 'SELECT 1',
         private readonly ?ConnectionTrackerInterface $tracker = null,
-        private readonly int $pingFreshnessMs = 0,
+        int $pingFreshnessMs = 0,
     ) {
         if ($maxConnections < 1) {
             throw new DatabaseException('A connection pool must allow at least one connection.');
@@ -138,6 +125,9 @@ final class PDOConnectionPool implements RelationalConnectionPoolInterface, Rese
         if ($pingFreshnessMs < 0) {
             throw new DatabaseException('The ping freshness window cannot be negative.');
         }
+
+        $this->statements = new PreparedStatementCache();
+        $this->liveness = new ConnectionLiveness($pingQuery, $pingFreshnessMs);
     }
 
     /**
@@ -199,16 +189,11 @@ final class PDOConnectionPool implements RelationalConnectionPoolInterface, Rese
     #[\Override]
     public function release(ConnectionInterface $connection): void
     {
-        if (!$connection instanceof PdoConnectionInterface) {
-            // Fail-soft: a lease minted by another pool (or another backend kind)
-            // is not ours to reclaim — silently ignore it.
-            return;
-        }
-
-        // While the scope owns the pinned lease, releasing it is a no-op so a
-        // downstream repository cannot return the middleware's transaction
-        // connection to the idle set mid-request.
-        if ($this->pinnedLease !== null && $connection === $this->pinnedLease) {
+        // Fail-soft: a lease minted by another pool (or another backend kind) is
+        // not ours to reclaim — silently ignore it. And while the scope owns the
+        // pinned lease, releasing it is a no-op so a downstream repository cannot
+        // return the middleware's transaction connection to the idle set mid-request.
+        if (!$connection instanceof PdoConnectionInterface || $connection === $this->pinnedLease) {
             return;
         }
 
@@ -235,7 +220,7 @@ final class PDOConnectionPool implements RelationalConnectionPoolInterface, Rese
     {
         foreach ($this->idle as $id => $connection) {
             unset($this->idle[$id]);
-            if ($this->isFresh($id) || $this->verify($id, $connection)) {
+            if ($this->liveness->isLive($id, $connection)) {
                 $this->inUse[$id] = $connection;
                 $this->issued[$id] = true;
                 $this->tracker?->trackOpen($this->traceId($id), ConnectionKind::Pdo);
@@ -262,28 +247,7 @@ final class PDOConnectionPool implements RelationalConnectionPoolInterface, Rese
      */
     public function prepare(PdoConnectionInterface $connection, string $sql): PDOStatement
     {
-        $pdo = $connection->pdo();
-        $id = spl_object_id($pdo);
-        $cached = $this->statements[$id][$sql] ?? null;
-        if ($cached instanceof PDOStatement) {
-            return $cached;
-        }
-
-        try {
-            $statement = $pdo->prepare($sql);
-        } catch (PDOException $error) {
-            throw DatabaseException::fromThrowable($error, 'Failed to prepare statement.');
-        }
-
-        if ($statement === false) {
-            throw new DatabaseException('Failed to prepare statement.');
-        }
-
-        $cache = $this->statements[$id] ?? [];
-        $cache[$sql] = $statement;
-        $this->statements[$id] = $cache;
-
-        return $statement;
+        return $this->statements->prepare($connection->pdo(), $sql);
     }
 
     /**
@@ -310,13 +274,13 @@ final class PDOConnectionPool implements RelationalConnectionPoolInterface, Rese
             $this->rollbackIfActive($connection);
         }
 
-        $this->statements = [];
+        $this->statements->reset();
         // Re-establish the issued-handle set to exactly the warm idle handles:
         // they survive the request and stay ours to reclaim (DBAL-03), while any
         // discarded handle's mark is dropped — so the set never grows unbounded.
         $this->issued = array_fill_keys(array_keys($this->idle), true);
         // The warm handles keep their proof of life across requests; nothing else does.
-        $this->verifiedAt = array_intersect_key($this->verifiedAt, $this->idle);
+        $this->liveness->retain($this->idle);
     }
 
     /** Number of warm, idle connections currently held. */
@@ -348,7 +312,7 @@ final class PDOConnectionPool implements RelationalConnectionPoolInterface, Rese
         $this->inUse[$id] = $connection;
         $this->issued[$id] = true;
         // Connecting proves the connection alive, as a ping would.
-        $this->verifiedAt[$id] = microtime(true);
+        $this->liveness->prove($id);
         $this->tracker?->trackOpen($this->traceId($id), ConnectionKind::Pdo);
 
         return $connection;
@@ -380,45 +344,6 @@ final class PDOConnectionPool implements RelationalConnectionPoolInterface, Rese
         }
     }
 
-    /**
-     * True when the connection was proven alive less than `$pingFreshnessMs` ago
-     * ([CARRY-01]), so it may leave without the probe. A clock that moved
-     * backwards makes the proof stale, never fresh.
-     */
-    private function isFresh(int $id): bool
-    {
-        $verifiedAt = $this->verifiedAt[$id] ?? null;
-        if ($this->pingFreshnessMs === 0 || $verifiedAt === null) {
-            return false;
-        }
-
-        $elapsedMs = (microtime(true) - $verifiedAt) * 1000;
-
-        return $elapsedMs >= 0 && $elapsedMs < $this->pingFreshnessMs;
-    }
-
-    /**
-     * Lightweight liveness probe: a connection that cannot answer the ping query
-     * is considered dead and will be recycled by the caller; one that answers is
-     * proven alive as of now.
-     */
-    private function verify(int $id, PDO $connection): bool
-    {
-        try {
-            $statement = $connection->query($this->pingQuery);
-            if ($statement !== false) {
-                // Free the probe's result buffer immediately.
-                $statement->closeCursor();
-            }
-        } catch (PDOException) {
-            return false;
-        }
-
-        $this->verifiedAt[$id] = microtime(true);
-
-        return true;
-    }
-
     private function rollbackIfActive(PDO $connection): void
     {
         try {
@@ -433,6 +358,8 @@ final class PDOConnectionPool implements RelationalConnectionPoolInterface, Rese
 
     private function discard(int $id): void
     {
-        unset($this->inUse[$id], $this->statements[$id], $this->issued[$id], $this->verifiedAt[$id]);
+        unset($this->inUse[$id], $this->issued[$id]);
+        $this->statements->forget($id);
+        $this->liveness->forget($id);
     }
 }

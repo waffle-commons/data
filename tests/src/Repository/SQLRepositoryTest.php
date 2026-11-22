@@ -15,6 +15,7 @@ use Waffle\Commons\Data\Hydrator\RowNormaliser;
 use Waffle\Commons\Data\Query\Criteria;
 use Waffle\Commons\Data\Query\Query;
 use Waffle\Commons\Data\Repository\SQLRepository;
+use Waffle\Commons\Data\Repository\SQLStatementExecutor;
 use WaffleTests\Commons\Data\AbstractTestCase;
 use WaffleTests\Commons\Data\Fixture\PersonRow;
 
@@ -22,6 +23,7 @@ use function array_map;
 use function iterator_to_array;
 
 #[CoversClass(SQLRepository::class)]
+#[CoversClass(SQLStatementExecutor::class)]
 #[CoversClass(RowNormaliser::class)]
 final class SQLRepositoryTest extends AbstractTestCase
 {

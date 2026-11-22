@@ -11,7 +11,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Waffle\Commons\Contracts\Data\Migration\Enum\MigrationStatus;
 use Waffle\Commons\Data\Connection\PDOConnectionPool;
 use Waffle\Commons\Data\Migration\MigrationLedger;
+use Waffle\Commons\Data\Migration\MigrationLedgerSession;
 use Waffle\Commons\Data\Migration\MigrationRunner;
+use Waffle\Commons\Data\Migration\MigrationScriptLocator;
 use WaffleTests\Commons\Data\AbstractTestCase;
 use WaffleTests\Commons\Data\Fixture\MigrationsPathConfig;
 
@@ -36,6 +38,8 @@ use function unlink;
  */
 #[CoversClass(MigrationRunner::class)]
 #[CoversClass(MigrationLedger::class)]
+#[CoversClass(MigrationLedgerSession::class)]
+#[CoversClass(MigrationScriptLocator::class)]
 final class MigrationRoundTripTest extends AbstractTestCase
 {
     private const string SANDBOX = 'waffle_ops03';

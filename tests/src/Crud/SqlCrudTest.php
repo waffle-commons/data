@@ -14,11 +14,13 @@ use Waffle\Commons\Data\Compiler\SQLDialect;
 use Waffle\Commons\Data\Compiler\SQLWriteCompiler;
 use Waffle\Commons\Data\Connection\PDOConnectionPool;
 use Waffle\Commons\Data\Repository\SQLRepository;
+use Waffle\Commons\Data\Repository\SQLStatementExecutor;
 use WaffleTests\Commons\Data\AbstractTestCase;
 use WaffleTests\Commons\Data\Fixture\PersonMapper;
 use WaffleTests\Commons\Data\Fixture\PersonRow;
 
 #[CoversClass(SQLRepository::class)]
+#[CoversClass(SQLStatementExecutor::class)]
 #[AllowMockObjectsWithoutExpectations]
 final class SqlCrudTest extends AbstractTestCase
 {

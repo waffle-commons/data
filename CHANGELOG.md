@@ -14,6 +14,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-A01-04 (MEDIUM, data).
 - S-A05-01 (MEDIUM, data).
 - S-A05-02 (MEDIUM, data).
+- S-A10-03 (LOW, data).
 
 ### Changed
 - Depends on `waffle-commons/utils` (allowed by the perimeter): the warmup artifact and the JSON store are written through its `AtomicFile` (an unpredictable temporary name, removed on failure).

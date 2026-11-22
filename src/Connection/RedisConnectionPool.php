@@ -168,7 +168,7 @@ final class RedisConnectionPool implements RedisConnectionPoolInterface, Resetta
     {
         foreach ($this->idle as $id => $client) {
             unset($this->idle[$id]);
-            if (($this->healthCheck)($client)) {
+            if ($this->isLive($client)) {
                 $this->inUse[$id] = $client;
                 $this->issued[$id] = true;
                 $this->tracker?->trackOpen($this->traceId($id), ConnectionKind::Redis);
@@ -186,6 +186,20 @@ final class RedisConnectionPool implements RedisConnectionPoolInterface, Resetta
     }
 
     /**
+     * Run the liveness probe, reading a throwing probe as a dead client: phpredis
+     * reports a dropped socket by throwing from `PING`, and heal-on-lease must
+     * discard that client and move on, not throw out of {@see self::acquire()}.
+     */
+    private function isLive(object $client): bool
+    {
+        try {
+            return ($this->healthCheck)($client);
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
      * @throws DatabaseException When the pool is saturated or the factory fails.
      */
     private function dispenseFresh(): object
@@ -197,7 +211,12 @@ final class RedisConnectionPool implements RedisConnectionPoolInterface, Resetta
             ));
         }
 
-        $client = ($this->factory)();
+        try {
+            $client = ($this->factory)();
+        } catch (Throwable $error) {
+            throw DatabaseException::fromThrowable($error, 'Could not open a Redis connection.');
+        }
+
         $id = spl_object_id($client);
         $this->inUse[$id] = $client;
         $this->issued[$id] = true;

@@ -6,6 +6,7 @@ namespace WaffleTests\Commons\Data\Connection;
 
 use Closure;
 use PHPUnit\Framework\Attributes\CoversClass;
+use RuntimeException;
 use Waffle\Commons\Contracts\Data\Connection\ConnectionKind;
 use Waffle\Commons\Contracts\Data\Connection\ConnectionTrackerInterface;
 use Waffle\Commons\Data\Connection\RedisConnection;
@@ -93,6 +94,51 @@ final class RedisConnectionPoolTest extends AbstractTestCase
         self::assertNotSame($dead->client(), $replacement->client());
         self::assertSame(0, $pool->idleCount());
         self::assertSame(1, $pool->activeCount());
+    }
+
+    public function testThrowingProbeDiscardsTheStaleClientAndHeals(): void
+    {
+        // phpredis reports a dropped socket by throwing RedisException from PING.
+        $probe = static function (object $client): bool {
+            if ($client instanceof FakeRedisClient && !$client->alive) {
+                throw new RuntimeException('Connection lost');
+            }
+
+            return true;
+        };
+        $pool = new RedisConnectionPool($this->clientFactory(), $probe);
+
+        $stale = $pool->acquire();
+        $client = $stale->client();
+        $pool->release($stale);
+        self::assertInstanceOf(FakeRedisClient::class, $client);
+        $client->alive = false;
+
+        $replacement = $pool->acquire();
+
+        self::assertNotSame($client, $replacement->client());
+        self::assertSame(0, $pool->idleCount());
+        self::assertSame(1, $pool->activeCount());
+
+        // The discarded client is no longer ours: releasing it again is ignored.
+        $pool->release($stale);
+        self::assertSame(0, $pool->idleCount());
+    }
+
+    public function testFailingFactoryIsWrappedInADatabaseException(): void
+    {
+        $factory = static function (): object {
+            throw new RuntimeException('Connection refused');
+        };
+        $pool = new RedisConnectionPool($factory, $this->pingCheck());
+
+        try {
+            $pool->acquire();
+            self::fail('A failing factory must surface as a DatabaseException.');
+        } catch (DatabaseException $error) {
+            self::assertInstanceOf(RuntimeException::class, $error->getPrevious());
+            self::assertSame(0, $pool->activeCount());
+        }
     }
 
     public function testResetReturnsBorrowedHandlesAndRunsResetHook(): void

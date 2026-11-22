@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Data\Repository;
 
+use Generator;
 use PDO;
 use PDOException;
 use PDOStatement;
+use Waffle\Commons\Contracts\Data\Connection\RelationalConnectionPoolInterface;
 use Waffle\Commons\Data\Compiler\CompiledQuery;
 use Waffle\Commons\Data\Compiler\CompiledWrite;
 use Waffle\Commons\Data\Exception\DatabaseException;
@@ -20,6 +22,9 @@ use function is_int;
  * prepare, bind each operand with its explicit driver type, execute, read the
  * rows, and own the transaction of a write unless an outer one is open
  * (DBAL-01). Stateless: it holds no connection and no statement between calls.
+ *
+ * @internal A collaborator of {@see SQLRepository}; not part of the component's
+ *           public API.
  */
 final readonly class SQLStatementExecutor
 {
@@ -91,6 +96,53 @@ final readonly class SQLStatementExecutor
             $statement->closeCursor();
         } catch (PDOException $error) {
             throw DatabaseException::fromThrowable($error, 'Failed to close the cursor.');
+        }
+    }
+
+    /**
+     * Stream a read's rows one at a time from a pooled connection. The lease
+     * returns to the pool on completion, on failure, and when the consumer
+     * abandons the generator early.
+     *
+     * @return Generator<int, array<string, int|float|string|bool|null>>
+     *
+     * @throws \Waffle\Commons\Contracts\Data\Exception\DatabaseExceptionInterface
+     *         When the pool cannot dispense a connection, or the statement or a
+     *         cursor read fails.
+     */
+    public function stream(RelationalConnectionPoolInterface $pool, CompiledQuery $compiled): Generator
+    {
+        $lease = $pool->acquire();
+
+        try {
+            $statement = $this->execute($lease->pdo(), $compiled);
+
+            while (($row = $this->fetchNext($statement)) !== null) {
+                yield $row;
+            }
+
+            $this->close($statement);
+        } finally {
+            $pool->release($lease);
+        }
+    }
+
+    /**
+     * Run a compiled mutation on a pooled connection (inside its own transaction
+     * unless an outer one is open, DBAL-01), always returning the connection.
+     *
+     * @throws \Waffle\Commons\Contracts\Data\Exception\DatabaseExceptionInterface
+     *         When the pool cannot dispense a connection, or the statement
+     *         cannot be prepared or executed.
+     */
+    public function writeOn(RelationalConnectionPoolInterface $pool, CompiledWrite $compiled): void
+    {
+        $lease = $pool->acquire();
+
+        try {
+            $this->write($lease->pdo(), $compiled);
+        } finally {
+            $pool->release($lease);
         }
     }
 

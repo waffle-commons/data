@@ -14,6 +14,8 @@ use Waffle\Commons\Contracts\Data\Connection\ConnectionTrackerInterface;
 use Waffle\Commons\Data\Connection\ConnectionLiveness;
 use Waffle\Commons\Data\Connection\PdoConnection;
 use Waffle\Commons\Data\Connection\PDOConnectionPool;
+use Waffle\Commons\Data\Connection\PdoHandleFactory;
+use Waffle\Commons\Data\Connection\PdoLeaseBook;
 use Waffle\Commons\Data\Connection\PreparedStatementCache;
 use Waffle\Commons\Data\Connection\RedisConnection;
 use Waffle\Commons\Data\Exception\DatabaseException;
@@ -21,6 +23,8 @@ use WaffleTests\Commons\Data\AbstractTestCase;
 
 #[CoversClass(PDOConnectionPool::class)]
 #[CoversClass(PreparedStatementCache::class)]
+#[CoversClass(PdoLeaseBook::class)]
+#[CoversClass(PdoHandleFactory::class)]
 #[CoversClass(ConnectionLiveness::class)]
 #[CoversClass(PdoConnection::class)]
 final class PDOConnectionPoolTest extends AbstractTestCase

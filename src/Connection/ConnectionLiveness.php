@@ -10,12 +10,16 @@ use Waffle\Commons\Contracts\Service\ResettableInterface;
 
 use function array_intersect_key;
 use function microtime;
+use function spl_object_id;
 
 /**
  * The {@see PDOConnectionPool}'s proof-of-life bookkeeping ([CARRY-01]): when each
  * connection was last proven alive (created, or answered the ping), and the
  * ping itself. Only "proven" counts: a connection coming back from a lease may
  * be one the request found dead, and the pool never sees the caller's errors.
+ *
+ * @internal A collaborator of {@see PDOConnectionPool}; not part of the component's
+ *           public API.
  */
 final class ConnectionLiveness implements ResettableInterface
 {
@@ -37,17 +41,35 @@ final class ConnectionLiveness implements ResettableInterface
 
     /**
      * Whether the connection may be dispensed: proven alive inside the window,
-     * or answering the ping now (which renews its proof).
+     * or answering the ping now (which renews its proof). A connection that
+     * fails the ping loses its proof.
      */
     public function isLive(int $id, PDO $connection): bool
     {
-        return $this->isFresh($id) || $this->verify($id, $connection);
+        if ($this->isFresh($id) || $this->verify($id, $connection)) {
+            return true;
+        }
+
+        $this->forget($id);
+
+        return false;
     }
 
     /** Record a proof of life now (connecting proves it, as a ping would). */
     public function prove(int $id): void
     {
         $this->verifiedAt[$id] = microtime(true);
+    }
+
+    /**
+     * Record a proof of life for a connection just opened (connecting proves it
+     * alive, as a ping would), and return it.
+     */
+    public function proven(PDO $connection): PDO
+    {
+        $this->prove(spl_object_id($connection));
+
+        return $connection;
     }
 
     public function forget(int $id): void

@@ -18,6 +18,9 @@ use function spl_object_id;
  * same compiled handle, sparing the round trip. The pool clears it on
  * {@see PDOConnectionPool::reset()} and forgets a connection it discards, so a
  * handle never crosses a request boundary or outlives its connection.
+ *
+ * @internal A collaborator of {@see PDOConnectionPool}; not part of the component's
+ *           public API.
  */
 final class PreparedStatementCache implements ResettableInterface
 {

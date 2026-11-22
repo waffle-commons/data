@@ -13,7 +13,6 @@ use Waffle\Commons\Contracts\Data\Query\QueryInterface;
 use Waffle\Commons\Contracts\Data\Repository\WritableRepositoryInterface;
 use Waffle\Commons\Contracts\Telemetry\NullTracer;
 use Waffle\Commons\Contracts\Telemetry\TracerInterface;
-use Waffle\Commons\Data\Compiler\CompiledWrite;
 use Waffle\Commons\Data\Compiler\SQLCompiler;
 use Waffle\Commons\Data\Compiler\SQLWriteCompiler;
 use Waffle\Commons\Data\Hydrator\PropertyHookHydrator;
@@ -176,7 +175,7 @@ final class SQLRepository implements WritableRepositoryInterface
                 ? $this->writeCompiler->compileInsert($mapper->target(), $row)
                 : $this->writeCompiler->compileUpdate($mapper->target(), $row, $mapper->identityField(), $id);
 
-            $this->executeWrite($compiled);
+            $this->executor->writeOn($this->pool, $compiled);
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -200,7 +199,10 @@ final class SQLRepository implements WritableRepositoryInterface
                 throw new InvalidArgumentException('Cannot delete an entity that carries no identity.');
             }
 
-            $this->executeWrite($this->writeCompiler->compileDelete($mapper->target(), $mapper->identityField(), $id));
+            $this->executor->writeOn(
+                $this->pool,
+                $this->writeCompiler->compileDelete($mapper->target(), $mapper->identityField(), $id),
+            );
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -246,39 +248,13 @@ final class SQLRepository implements WritableRepositoryInterface
         $span = $this->queryTracer->open('stream');
 
         try {
-            yield from $this->runStream($query);
+            foreach ($this->executor->stream($this->pool, $this->compiler->compile($query)) as $row) {
+                yield $this->hydrator->hydrate($row);
+            }
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
             $span->end();
-        }
-    }
-
-    /**
-     * @return Generator<int, T>
-     *
-     * @throws InvalidArgumentException When the query cannot be represented on
-     *         this backend (e.g. it has no source table).
-     * @throws \Waffle\Commons\Contracts\Data\Exception\DatabaseExceptionInterface
-     * @throws \Waffle\Commons\Contracts\Exception\Validation\ValidationExceptionInterface
-     */
-    private function runStream(QueryInterface $query): Generator
-    {
-        $compiled = $this->compiler->compile($query);
-        $lease = $this->pool->acquire();
-
-        try {
-            $statement = $this->executor->execute($lease->pdo(), $compiled);
-
-            while (($row = $this->executor->fetchNext($statement)) !== null) {
-                yield $this->hydrator->hydrate($row);
-            }
-
-            $this->executor->close($statement);
-        } finally {
-            // Runs on completion, on failure, and when the consumer abandons
-            // the generator early — the handle always returns to the pool.
-            $this->pool->release($lease);
         }
     }
 
@@ -296,24 +272,5 @@ final class SQLRepository implements WritableRepositoryInterface
         }
 
         return $this->mapper;
-    }
-
-    /**
-     * Run a compiled mutation on a pooled connection (inside its own transaction
-     * unless an outer one is open, DBAL-01), always returning the connection.
-     *
-     * @throws \Waffle\Commons\Contracts\Data\Exception\DatabaseExceptionInterface
-     *         When the pool cannot dispense a connection, or the statement
-     *         cannot be prepared or executed.
-     */
-    private function executeWrite(CompiledWrite $compiled): void
-    {
-        $lease = $this->pool->acquire();
-
-        try {
-            $this->executor->write($lease->pdo(), $compiled);
-        } finally {
-            $this->pool->release($lease);
-        }
     }
 }

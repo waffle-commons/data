@@ -11,6 +11,8 @@ use Waffle\Commons\Data\Compiler\SQLDialect;
 use Waffle\Commons\Data\Compiler\SQLWriteCompiler;
 use Waffle\Commons\Data\Connection\ConnectionLiveness;
 use Waffle\Commons\Data\Connection\PDOConnectionPool;
+use Waffle\Commons\Data\Connection\PdoHandleFactory;
+use Waffle\Commons\Data\Connection\PdoLeaseBook;
 use Waffle\Commons\Data\Connection\PreparedStatementCache;
 use Waffle\Commons\Data\Repository\SQLRepository;
 use WaffleTests\Commons\Data\AbstractTestCase;
@@ -25,6 +27,8 @@ use WaffleTests\Commons\Data\Fixture\PersonRow;
 #[CoversClass(SQLRepository::class)]
 #[CoversClass(PDOConnectionPool::class)]
 #[CoversClass(PreparedStatementCache::class)]
+#[CoversClass(PdoLeaseBook::class)]
+#[CoversClass(PdoHandleFactory::class)]
 #[CoversClass(ConnectionLiveness::class)]
 final class WorkerResetTest extends AbstractTestCase
 {

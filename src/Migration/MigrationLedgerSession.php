@@ -21,6 +21,9 @@ use function sprintf;
  *
  * It lives for one runner call only, so the connection it holds never outlives
  * the lease.
+ *
+ * @internal A collaborator of {@see MigrationRunner}; not part of the component's
+ *           public API.
  */
 final readonly class MigrationLedgerSession
 {

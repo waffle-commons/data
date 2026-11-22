@@ -26,6 +26,9 @@ use function trim;
  * blank lines is refused, never returned: on PostgreSQL and SQLite it would run
  * as a no-op, so a scaffolded file left unedited (`make:migration`) would be
  * logged as applied, or as reverted, with no schema change.
+ *
+ * @internal A collaborator of {@see MigrationRunner}; not part of the component's
+ *           public API.
  */
 final readonly class MigrationScriptLocator
 {

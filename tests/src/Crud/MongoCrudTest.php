@@ -7,6 +7,8 @@ namespace WaffleTests\Commons\Data\Crud;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Waffle\Commons\Data\Compiler\MongoLikePattern;
+use Waffle\Commons\Data\Compiler\MongoName;
 use Waffle\Commons\Data\Repository\MongoRepository;
 use WaffleTests\Commons\Data\AbstractTestCase;
 use WaffleTests\Commons\Data\Fixture\FakeMongoSession;
@@ -15,6 +17,8 @@ use WaffleTests\Commons\Data\Fixture\PersonMapper;
 use WaffleTests\Commons\Data\Fixture\PersonRow;
 
 #[CoversClass(MongoRepository::class)]
+#[CoversClass(MongoName::class)]
+#[CoversClass(MongoLikePattern::class)]
 final class MongoCrudTest extends AbstractTestCase
 {
     public function testNullIdentitySaveInserts(): void

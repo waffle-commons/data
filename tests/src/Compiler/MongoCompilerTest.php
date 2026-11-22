@@ -13,6 +13,8 @@ use Waffle\Commons\Contracts\Data\Query\QueryInterface;
 use Waffle\Commons\Data\Compiler\CompiledMongoQuery;
 use Waffle\Commons\Data\Compiler\MongoCompiler;
 use Waffle\Commons\Data\Compiler\MongoFindOptions;
+use Waffle\Commons\Data\Compiler\MongoLikePattern;
+use Waffle\Commons\Data\Compiler\MongoName;
 use Waffle\Commons\Data\Query\Comparison;
 use Waffle\Commons\Data\Query\Criteria;
 use Waffle\Commons\Data\Query\Query;
@@ -21,6 +23,8 @@ use WaffleTests\Commons\Data\AbstractTestCase;
 #[CoversClass(MongoCompiler::class)]
 #[CoversClass(CompiledMongoQuery::class)]
 #[CoversClass(MongoFindOptions::class)]
+#[CoversClass(MongoName::class)]
+#[CoversClass(MongoLikePattern::class)]
 final class MongoCompilerTest extends AbstractTestCase
 {
     public function testEqualityCompilesToExplicitEqDocument(): void

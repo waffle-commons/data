@@ -1,0 +1,55 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Waffle\Commons\Data\Compiler;
+
+use InvalidArgumentException;
+
+use function preg_quote;
+use function str_contains;
+use function str_replace;
+use function strlen;
+use function substr_count;
+
+/**
+ * Translates a SQL `LIKE` pattern into the anchored PCRE a Mongo `$regex` takes:
+ * `%` → `.*`, `_` → `.`, every other character taken literally (PCRE
+ * metacharacters escaped), so the pattern can never inject regex behaviour.
+ *
+ * Its cost is bounded too: a run of `%` collapses into one, and a pattern longer
+ * than {@see self::MAX_LENGTH} bytes or holding more than
+ * {@see self::MAX_WILDCARDS} wildcards is refused, since each `.*` multiplies the
+ * backtracking the server does on every document it scans.
+ */
+final readonly class MongoLikePattern
+{
+    /** The longest `LIKE` pattern, in bytes, that becomes a `$regex`. */
+    public const int MAX_LENGTH = 256;
+
+    /** The most `%` wildcards (after collapsing runs) a `LIKE` pattern may hold. */
+    public const int MAX_WILDCARDS = 4;
+
+    /**
+     * @throws InvalidArgumentException When the pattern is too long or holds too
+     *         many wildcards.
+     */
+    public static function toRegex(string $pattern): string
+    {
+        if (strlen($pattern) > self::MAX_LENGTH) {
+            throw new InvalidArgumentException('A Mongo LIKE pattern may hold at most ' . self::MAX_LENGTH . ' bytes.');
+        }
+
+        while (str_contains($pattern, '%%')) {
+            $pattern = str_replace('%%', '%', $pattern);
+        }
+
+        if (substr_count($pattern, '%') > self::MAX_WILDCARDS) {
+            throw new InvalidArgumentException(
+                'A Mongo LIKE pattern may hold at most ' . self::MAX_WILDCARDS . ' "%" wildcards.',
+            );
+        }
+
+        return '^' . str_replace(['%', '_'], ['.*', '.'], preg_quote($pattern, '/')) . '$';
+    }
+}

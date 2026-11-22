@@ -13,6 +13,7 @@ use Waffle\Commons\Contracts\Data\Repository\WritableRepositoryInterface;
 use Waffle\Commons\Contracts\Telemetry\NullTracer;
 use Waffle\Commons\Contracts\Telemetry\TracerInterface;
 use Waffle\Commons\Data\Compiler\MongoCompiler;
+use Waffle\Commons\Data\Compiler\MongoName;
 use Waffle\Commons\Data\Driver\Mongo\MongoSessionInterface;
 use Waffle\Commons\Data\Hydrator\PropertyHookHydrator;
 use Waffle\Commons\Data\Query\Criteria;
@@ -167,9 +168,9 @@ final class MongoRepository implements WritableRepositoryInterface
             $mapper = $this->requireMapper();
             $id = $mapper->identify($entity);
             $row = $mapper->toRow($entity);
-            $collection = $this->compiler->collection($mapper->target());
+            $collection = MongoName::collection($mapper->target());
             foreach (array_keys($row) as $field) {
-                $this->compiler->field($field);
+                MongoName::field($field);
             }
 
             if ($id === null) {
@@ -178,7 +179,7 @@ final class MongoRepository implements WritableRepositoryInterface
                 return;
             }
 
-            $this->session->upsert($collection, $this->compiler->field($mapper->identityField()), $id, $row);
+            $this->session->upsert($collection, MongoName::field($mapper->identityField()), $id, $row);
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -203,8 +204,8 @@ final class MongoRepository implements WritableRepositoryInterface
             }
 
             $this->session->deleteOne(
-                $this->compiler->collection($mapper->target()),
-                $this->compiler->field($mapper->identityField()),
+                MongoName::collection($mapper->target()),
+                MongoName::field($mapper->identityField()),
                 $id,
             );
         } catch (Throwable $error) {

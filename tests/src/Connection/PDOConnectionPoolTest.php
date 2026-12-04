@@ -11,13 +11,22 @@ use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Waffle\Commons\Contracts\Data\Connection\ConnectionKind;
 use Waffle\Commons\Contracts\Data\Connection\ConnectionTrackerInterface;
+use Waffle\Commons\Data\Connection\ConnectionLiveness;
 use Waffle\Commons\Data\Connection\PdoConnection;
 use Waffle\Commons\Data\Connection\PDOConnectionPool;
+use Waffle\Commons\Data\Connection\PdoHandleFactory;
+use Waffle\Commons\Data\Connection\PdoLeaseBook;
+use Waffle\Commons\Data\Connection\PreparedStatementCache;
 use Waffle\Commons\Data\Connection\RedisConnection;
 use Waffle\Commons\Data\Exception\DatabaseException;
 use WaffleTests\Commons\Data\AbstractTestCase;
+use WaffleTests\Commons\Data\Fixture\SeveredRollbackPdo;
 
 #[CoversClass(PDOConnectionPool::class)]
+#[CoversClass(PreparedStatementCache::class)]
+#[CoversClass(PdoLeaseBook::class)]
+#[CoversClass(PdoHandleFactory::class)]
+#[CoversClass(ConnectionLiveness::class)]
 #[CoversClass(PdoConnection::class)]
 final class PDOConnectionPoolTest extends AbstractTestCase
 {
@@ -238,12 +247,28 @@ final class PDOConnectionPoolTest extends AbstractTestCase
         $lease = $pool->acquire();
         $pdo = $lease->pdo();
         $pdo->beginTransaction();
-        // End the transaction underneath PDO so its own rollBack() will fail;
-        // reset() must swallow that and still recycle the handle.
+        // End the transaction underneath PDO: inTransaction() reads SQLite's own
+        // state, so reset() must not roll it back again and still recycles the
+        // handle. A rollBack() that throws is the severed-connection case below.
         $pdo->exec('ROLLBACK');
 
         $pool->reset();
 
+        self::assertSame(1, $pool->idleCount());
+    }
+
+    public function testResetSurvivesARollbackThatFailsOnASeveredConnection(): void
+    {
+        $pdo = new SeveredRollbackPdo();
+        $pool = new PDOConnectionPool(static fn(): PDO => $pdo);
+
+        // The request crashed mid-transaction and the socket is gone: the rollback
+        // throws, and reset() must still recycle the handle (the next ping culls it).
+        $pool->acquire()->pdo()->beginTransaction();
+        $pool->reset();
+
+        self::assertSame(1, $pdo->rollBackAttempts);
+        self::assertSame(0, $pool->activeCount());
         self::assertSame(1, $pool->idleCount());
     }
 
@@ -275,6 +300,20 @@ final class PDOConnectionPoolTest extends AbstractTestCase
         $lease = $pool->acquire();
 
         $this->expectException(DatabaseException::class);
+
+        $pool->prepare($lease, 'THIS IS NOT VALID SQL');
+    }
+
+    public function testPreparingOnAHandleSwitchedToSilentErrorModeStillThrows(): void
+    {
+        $pool = new PDOConnectionPool($this->sqliteFactory());
+        $lease = $pool->acquire();
+        // The pool enforces exception mode when it opens a handle, but the caller
+        // holds the raw PDO: a failed prepare must still raise, never cache false.
+        $lease->pdo()->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_SILENT);
+
+        $this->expectException(DatabaseException::class);
+        $this->expectExceptionMessage('Failed to prepare statement.');
 
         $pool->prepare($lease, 'THIS IS NOT VALID SQL');
     }

@@ -24,6 +24,7 @@ use Waffle\Commons\Data\Query\Criteria;
 use Waffle\Commons\Data\Query\Query;
 use Waffle\Commons\Data\Telemetry\QueryTracer;
 
+use function array_first;
 use function array_values;
 use function json_encode;
 
@@ -147,7 +148,7 @@ final class KeyValueRepository implements WritableRepositoryInterface
         $span = $this->queryTracer->open('findOne');
 
         try {
-            return $this->runFind($query)[0] ?? null;
+            return array_first($this->runFind($query));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -252,7 +253,7 @@ final class KeyValueRepository implements WritableRepositoryInterface
             // Route through the read path so the key is formed by the same compiler.
             $query = Query::select()->from($mapper->target())->where(Criteria::eq($mapper->identityField(), $id));
 
-            return $this->runFind($query)[0] ?? null;
+            return array_first($this->runFind($query));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {

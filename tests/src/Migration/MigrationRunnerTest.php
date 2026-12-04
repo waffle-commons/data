@@ -13,9 +13,12 @@ use Waffle\Commons\Contracts\Data\Migration\MigrationState;
 use Waffle\Commons\Data\Compiler\SQLDialect;
 use Waffle\Commons\Data\Connection\PDOConnectionPool;
 use Waffle\Commons\Data\Exception\DatabaseException;
+use Waffle\Commons\Data\Migration\MigrationLedgerSession;
 use Waffle\Commons\Data\Migration\MigrationRunner;
+use Waffle\Commons\Data\Migration\MigrationScriptLocator;
 use WaffleTests\Commons\Data\AbstractTestCase;
 use WaffleTests\Commons\Data\Fixture\MigrationsPathConfig;
+use WaffleTests\Commons\Data\Fixture\SeveredRollbackPdo;
 
 use function array_map;
 use function file_put_contents;
@@ -28,6 +31,8 @@ use function uniqid;
 use function unlink;
 
 #[CoversClass(MigrationRunner::class)]
+#[CoversClass(MigrationLedgerSession::class)]
+#[CoversClass(MigrationScriptLocator::class)]
 final class MigrationRunnerTest extends AbstractTestCase
 {
     private string $migrationsDir = '';
@@ -365,6 +370,70 @@ final class MigrationRunnerTest extends AbstractTestCase
         $this->expectExceptionMessage('Unable to read the migration log.');
 
         $runner->status();
+    }
+
+    public function testARunOnAReadOnlyConnectionFailsBeforeApplyingAnything(): void
+    {
+        $this->writeMigration('001_users.sql', 'CREATE TABLE users (id INTEGER PRIMARY KEY);');
+
+        $pdo = $this->sqlite();
+        $pdo->exec('PRAGMA query_only = ON');
+        $runner = new MigrationRunner($this->poolFor($pdo), $this->configFor($this->migrationsDir));
+
+        try {
+            $runner->run();
+            self::fail('Expected a DatabaseException for the read-only connection.');
+        } catch (DatabaseException $exception) {
+            self::assertSame('Unable to ensure the migration log table exists.', $exception->getMessage());
+        }
+
+        self::assertFalse($this->tableExists($pdo, 'waffle_migrations'));
+        self::assertFalse($this->tableExists($pdo, 'users'));
+    }
+
+    public function testAScriptThatEndsItsOwnTransactionIsNotRolledBackAgain(): void
+    {
+        // The script commits midway, as a DDL statement does implicitly on MySQL,
+        // MariaDB and Oracle: when it then fails, no transaction is left to undo.
+        $this->writeMigration('001_users.sql', 'CREATE TABLE users (id INTEGER PRIMARY KEY);');
+        $this->writeMigration(
+            '002_half.sql',
+            'CREATE TABLE half (id INTEGER PRIMARY KEY); COMMIT; INSERT INTO missing_table (id) VALUES (1);',
+        );
+
+        $pdo = $this->sqlite();
+        $runner = new MigrationRunner($this->poolFor($pdo), $this->configFor($this->migrationsDir));
+
+        try {
+            $runner->run();
+            self::fail('Expected a DatabaseException for the half-applied migration.');
+        } catch (DatabaseException $exception) {
+            self::assertStringContainsString('Migration "002_half" failed', $exception->getMessage());
+        }
+
+        // What the script committed itself stays; its version is never recorded.
+        self::assertFalse($pdo->inTransaction());
+        self::assertTrue($this->tableExists($pdo, 'half'));
+        self::assertSame(['001_users'], $this->loggedVersions($pdo));
+    }
+
+    public function testARollbackThatFailsOnASeveredConnectionDoesNotMaskTheScriptFailure(): void
+    {
+        $this->writeMigration('001_broken.sql', 'THIS IS NOT VALID SQL;');
+
+        $pdo = new SeveredRollbackPdo();
+        $runner = new MigrationRunner($this->poolFor($pdo), $this->configFor($this->migrationsDir));
+
+        try {
+            $runner->run();
+            self::fail('Expected a DatabaseException for the broken migration.');
+        } catch (DatabaseException $exception) {
+            self::assertStringContainsString('Migration "001_broken" failed', $exception->getMessage());
+            // The script's own error is the cause, not the rollback that could not run.
+            self::assertStringContainsString('syntax error', $exception->getPrevious()?->getMessage() ?? '');
+        }
+
+        self::assertSame(1, $pdo->rollBackAttempts);
     }
 
     private function migratedPair(PDO $pdo): MigrationRunner

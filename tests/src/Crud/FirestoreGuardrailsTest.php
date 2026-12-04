@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace WaffleTests\Commons\Data\Crud;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Waffle\Commons\Data\Compiler\FirestoreCompiler;
 use Waffle\Commons\Data\Compiler\FirestoreScope;
 use Waffle\Commons\Data\Exception\SecurityPathViolationException;
@@ -18,6 +19,9 @@ use WaffleTests\Commons\Data\Fixture\FakeFirestoreClient;
 use WaffleTests\Commons\Data\Fixture\FakeSecurityContext;
 use WaffleTests\Commons\Data\Fixture\PersonMapper;
 use WaffleTests\Commons\Data\Fixture\PersonRow;
+use WaffleTests\Commons\Data\Fixture\TraversalIdPersonMapper;
+
+use function str_repeat;
 
 /**
  * The three Firestore guardrails (RFC-022 §4.2).
@@ -89,6 +93,120 @@ final class FirestoreGuardrailsTest extends AbstractTestCase
 
         // The document landed under the user's private path, nobody else's.
         self::assertNotNull($client->getDocument('artifacts/app-1/users/user-42/people', '1'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function hostileDocumentIds(): iterable
+    {
+        yield 'traversal' => [TraversalIdPersonMapper::HOSTILE_ID];
+        yield 'slash' => ['a/b'];
+        yield 'dot segment' => ['..'];
+        yield 'blank' => [''];
+        yield 'whitespace' => [' 7'];
+        yield 'encoded slash' => ['a%2Fb'];
+        yield 'single dot' => ['.'];
+        yield 'encoded dot segment' => ['%2e%2e'];
+        yield 'reserved' => ['__name__'];
+        yield 'over 1500 bytes' => [str_repeat('a', 1501)];
+        yield 'NUL' => ["a\0b"];
+        yield 'trailing newline' => ["7\n"];
+        yield 'invalid UTF-8' => ["a\xFFb"];
+        yield 'backslash' => ['..\\..\\users'];
+        yield 'query mark' => ['a?b'];
+        yield 'fragment mark' => ['a#b'];
+        yield 'percent' => ['100%'];
+        yield 'double-encoded slash' => ['a%252Fb'];
+        yield 'division slash U+2215' => ["a\u{2215}b"];
+        yield 'fraction slash U+2044' => ["a\u{2044}b"];
+        yield 'fullwidth solidus U+FF0F' => ["a\u{FF0F}b"];
+        yield 'big solidus U+29F8' => ["a\u{29F8}b"];
+        yield 'leading NBSP' => ["\u{00A0}7"];
+        yield 'trailing ideographic space' => ["7\u{3000}"];
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function legalDocumentIds(): iterable
+    {
+        yield 'email' => ['ada+news@example.com'];
+        yield 'dots' => ['a.b'];
+        yield 'colon and equals' => ['k:v=1'];
+        yield 'non-ASCII' => ['prénom'];
+        yield 'inner space' => ['New York'];
+        yield 'inner NBSP' => ["New\u{00A0}York"];
+        yield 'plus and at' => ['a+b@c'];
+        yield 'underscores, not reserved' => ['__a'];
+        yield 'at the limit' => [str_repeat('é', 750)];
+    }
+
+    #[DataProvider('legalDocumentIds')]
+    public function testDocumentIdsFirestoreAcceptsPassUnchanged(string $id): void
+    {
+        self::assertSame($id, FirestoreScope::documentId($id));
+    }
+
+    #[DataProvider('hostileDocumentIds')]
+    public function testHostileDocumentIdIsRejectedOnRead(string $id): void
+    {
+        $client = new FakeFirestoreClient();
+        $repository = FirestoreRepository::forPrivate(
+            $client,
+            PersonRow::class,
+            FakeSecurityContext::authenticatedAs('user-42'),
+            new PersonMapper(),
+            'app-1',
+        );
+
+        $this->expectException(SecurityPathViolationException::class);
+
+        try {
+            $repository->findById($id);
+        } finally {
+            self::assertNull($client->lastDocumentId(), 'A hostile id must never reach the client.');
+        }
+    }
+
+    public function testHostileDocumentIdIsRejectedOnSave(): void
+    {
+        $client = new FakeFirestoreClient();
+        $repository = FirestoreRepository::forPrivate(
+            $client,
+            PersonRow::class,
+            FakeSecurityContext::authenticatedAs('user-42'),
+            new TraversalIdPersonMapper(),
+            'app-1',
+        );
+
+        $this->expectException(SecurityPathViolationException::class);
+
+        try {
+            $repository->save(new PersonRow(7, 'mallory'));
+        } finally {
+            self::assertNull($client->lastDocumentId(), 'A hostile id must never reach the client.');
+        }
+    }
+
+    public function testHostileDocumentIdIsRejectedOnDelete(): void
+    {
+        $client = new FakeFirestoreClient();
+        $repository = FirestoreRepository::forPrivate(
+            $client,
+            PersonRow::class,
+            FakeSecurityContext::authenticatedAs('user-42'),
+            new TraversalIdPersonMapper(),
+            'app-1',
+        );
+
+        $this->expectException(SecurityPathViolationException::class);
+
+        try {
+            $repository->delete(new PersonRow(7, 'mallory'));
+        } finally {
+            self::assertNull($client->lastDocumentId(), 'A hostile id must never reach the client.');
+        }
     }
 
     // --- Rule 3: authentication gate ----------------------------------------

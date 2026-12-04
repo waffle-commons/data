@@ -15,13 +15,16 @@ use Waffle\Commons\Data\Hydrator\RowNormaliser;
 use Waffle\Commons\Data\Query\Criteria;
 use Waffle\Commons\Data\Query\Query;
 use Waffle\Commons\Data\Repository\SQLRepository;
+use Waffle\Commons\Data\Repository\SQLStatementExecutor;
 use WaffleTests\Commons\Data\AbstractTestCase;
 use WaffleTests\Commons\Data\Fixture\PersonRow;
+use WaffleTests\Commons\Data\Fixture\UnclosableCursorStatement;
 
 use function array_map;
 use function iterator_to_array;
 
 #[CoversClass(SQLRepository::class)]
+#[CoversClass(SQLStatementExecutor::class)]
 #[CoversClass(RowNormaliser::class)]
 final class SQLRepositoryTest extends AbstractTestCase
 {
@@ -113,6 +116,75 @@ final class SQLRepositoryTest extends AbstractTestCase
         self::assertSame(0, $this->pool->activeCount());
     }
 
+    public function testARowThatFailsMidReadIsWrappedAndConnectionReleased(): void
+    {
+        $this->seedDocumentsView();
+        $failure = null;
+
+        try {
+            $this->repository()->find(Query::select()->from('documents'));
+        } catch (DatabaseException $caught) {
+            $failure = $caught;
+        }
+
+        self::assertInstanceOf(DatabaseException::class, $failure);
+        self::assertSame('Failed to execute the find query.', $failure->getMessage());
+        self::assertSame(1, $this->pool->idleCount());
+        self::assertSame(0, $this->pool->activeCount());
+    }
+
+    public function testAStreamThatFailsMidCursorIsWrappedAndConnectionReleased(): void
+    {
+        $this->seedDocumentsView();
+        $names = [];
+        $failure = null;
+
+        try {
+            foreach ($this->repository()->stream(Query::select()->from('documents')) as $document) {
+                $names[] = $document->name;
+            }
+        } catch (DatabaseException $caught) {
+            $failure = $caught;
+        }
+
+        // The first row reached the caller before the cursor broke on the second.
+        self::assertSame(['{}'], $names);
+        self::assertInstanceOf(DatabaseException::class, $failure);
+        self::assertSame('Failed to fetch the next row from the cursor.', $failure->getMessage());
+        self::assertSame(1, $this->pool->idleCount());
+        self::assertSame(0, $this->pool->activeCount());
+    }
+
+    public function testAStreamWhoseCursorCannotBeClosedIsWrappedAndConnectionReleased(): void
+    {
+        $pool = new PDOConnectionPool(factory: static function (): PDO {
+            $pdo = new PDO('sqlite::memory:');
+            $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [UnclosableCursorStatement::class]);
+            $pdo->exec('CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT NOT NULL, score REAL)');
+            $pdo->exec("INSERT INTO people (id, name, score) VALUES (1, 'alice', 9.5)");
+
+            return $pdo;
+        });
+        $repository = new SQLRepository($pool, PersonRow::class, new SQLCompiler(SQLDialect::SQLite));
+        $names = [];
+        $failure = null;
+
+        try {
+            foreach ($repository->stream(Query::select()->from('people')) as $person) {
+                $names[] = $person->name;
+            }
+        } catch (DatabaseException $caught) {
+            $failure = $caught;
+        }
+
+        // Every row was delivered; only releasing the cursor failed.
+        self::assertSame(['alice'], $names);
+        self::assertInstanceOf(DatabaseException::class, $failure);
+        self::assertSame('Failed to close the cursor.', $failure->getMessage());
+        self::assertSame(1, $pool->idleCount());
+        self::assertSame(0, $pool->activeCount());
+    }
+
     public function testOperandsAreBoundWithExplicitDriverTypes(): void
     {
         // Booleans must reach the driver as PDO::PARAM_BOOL (1/0), never as the
@@ -144,5 +216,20 @@ final class SQLRepositoryTest extends AbstractTestCase
         $this->expectException(ValidationExceptionInterface::class);
 
         $this->repository()->find(Query::select()->from('people')->where(Criteria::eq('id', 4)));
+    }
+
+    /**
+     * A view whose second row fails only when the cursor reaches it: SQLite
+     * evaluates json() row by row, so the statement executes and the read breaks.
+     */
+    private function seedDocumentsView(): void
+    {
+        $connection = $this->pool->acquire();
+        $connection->pdo()->exec('CREATE TABLE raw_documents (id INTEGER PRIMARY KEY, body TEXT NOT NULL)');
+        $connection->pdo()->exec("INSERT INTO raw_documents (id, body) VALUES (1, '{}'), (2, 'not json')");
+        $connection->pdo()->exec(
+            'CREATE VIEW documents AS SELECT id, json(body) AS name, NULL AS score FROM raw_documents',
+        );
+        $this->pool->release($connection);
     }
 }

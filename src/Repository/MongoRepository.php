@@ -13,11 +13,15 @@ use Waffle\Commons\Contracts\Data\Repository\WritableRepositoryInterface;
 use Waffle\Commons\Contracts\Telemetry\NullTracer;
 use Waffle\Commons\Contracts\Telemetry\TracerInterface;
 use Waffle\Commons\Data\Compiler\MongoCompiler;
+use Waffle\Commons\Data\Compiler\MongoName;
 use Waffle\Commons\Data\Driver\Mongo\MongoSessionInterface;
 use Waffle\Commons\Data\Hydrator\PropertyHookHydrator;
 use Waffle\Commons\Data\Query\Criteria;
 use Waffle\Commons\Data\Query\Query;
 use Waffle\Commons\Data\Telemetry\QueryTracer;
+
+use function array_first;
+use function array_keys;
 
 /**
  * Stateless repository over a MongoDB backend (RFC-022 §3 + §4.2).
@@ -122,7 +126,7 @@ final class MongoRepository implements WritableRepositoryInterface
         $span = $this->queryTracer->open('findOne');
 
         try {
-            return $this->runFind($bounded)[0] ?? null;
+            return array_first($this->runFind($bounded));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -164,14 +168,18 @@ final class MongoRepository implements WritableRepositoryInterface
             $mapper = $this->requireMapper();
             $id = $mapper->identify($entity);
             $row = $mapper->toRow($entity);
+            $collection = MongoName::collection($mapper->target());
+            foreach (array_keys($row) as $field) {
+                MongoName::field($field);
+            }
 
             if ($id === null) {
-                $this->session->insert($mapper->target(), $row);
+                $this->session->insert($collection, $row);
 
                 return;
             }
 
-            $this->session->upsert($mapper->target(), $mapper->identityField(), $id, $row);
+            $this->session->upsert($collection, MongoName::field($mapper->identityField()), $id, $row);
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -195,7 +203,11 @@ final class MongoRepository implements WritableRepositoryInterface
                 throw new InvalidArgumentException('Cannot delete an entity that carries no identity.');
             }
 
-            $this->session->deleteOne($mapper->target(), $mapper->identityField(), $id);
+            $this->session->deleteOne(
+                MongoName::collection($mapper->target()),
+                MongoName::field($mapper->identityField()),
+                $id,
+            );
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -222,7 +234,7 @@ final class MongoRepository implements WritableRepositoryInterface
                 ->where(Criteria::eq($mapper->identityField(), $id))
                 ->limit(1);
 
-            return $this->runFind($query)[0] ?? null;
+            return array_first($this->runFind($query));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {

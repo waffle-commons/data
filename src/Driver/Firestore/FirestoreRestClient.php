@@ -113,11 +113,18 @@ final class FirestoreRestClient implements FirestoreClientInterface
     }
 
     /**
-     * POST a JSON command envelope and return the decoded response object.
+     * POST a JSON command envelope and return the decoded response object. The
+     * response is untrusted JSON: every caller narrows each entry it reads
+     * (`is_array`, `is_string`, {@see RowNormaliser}) before returning it.
      *
-     * @param array<string, mixed> $payload
-     *
-     * @return array<string, mixed>
+     * @param array{
+     *     op: 'get'|'query'|'set'|'delete',
+     *     path: string,
+     *     id?: string|null,
+     *     filters?: list<array{field: string, op: string, value: int|float|string|bool|null}>,
+     *     limit?: int|null,
+     *     data?: array<string, int|float|string|bool|null>,
+     * } $payload
      *
      * @throws DatabaseException When the request cannot be encoded or sent, the
      *         endpoint answers a non-200 status, or the response is not a JSON object.
@@ -160,7 +167,6 @@ final class FirestoreRestClient implements FirestoreClientInterface
             throw new DatabaseException('Firestore response must be a JSON object.');
         }
 
-        /** @var array<string, mixed> $decoded */
         return $decoded;
     }
 }

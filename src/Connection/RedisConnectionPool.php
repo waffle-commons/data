@@ -15,6 +15,7 @@ use Waffle\Commons\Contracts\Service\ResettableInterface;
 use Waffle\Commons\Data\Exception\DatabaseException;
 
 use function array_fill_keys;
+use function array_first;
 use function array_keys;
 use function count;
 use function spl_object_id;
@@ -39,6 +40,12 @@ use function sprintf;
  */
 final class RedisConnectionPool implements RedisConnectionPoolInterface, ResettableInterface
 {
+    /**
+     * Kind-scoped prefix of a client's DIAG-03 trace id, so the ledger never
+     * confuses a recycled `spl_object_id()` with a handle of another kind.
+     */
+    private const string TRACE_PREFIX = 'redis:';
+
     /**
      * Idle, ready-to-dispense client handles.
      *
@@ -112,7 +119,7 @@ final class RedisConnectionPool implements RedisConnectionPoolInterface, Resetta
 
         unset($this->inUse[$id]);
         $this->idle[$id] = $client;
-        $this->tracker?->trackClose($this->traceId($id));
+        $this->tracker?->trackClose(self::TRACE_PREFIX . $id);
     }
 
     /**
@@ -162,27 +169,43 @@ final class RedisConnectionPool implements RedisConnectionPoolInterface, Resetta
     }
 
     /**
+     * Lease the first idle client if its probe proves it alive, else open a
+     * fresh one. At most one probe runs per lease: a dead client's probe can
+     * cost a full socket timeout, so a lease never waits on more than one. A
+     * client whose probe fails is dropped with its issued mark; the other idle
+     * clients wait for the next leases.
+     *
      * @throws DatabaseException When no healthy client can be dispensed.
      */
     private function acquireRaw(): object
     {
-        foreach ($this->idle as $id => $client) {
-            unset($this->idle[$id]);
-            if (($this->healthCheck)($client)) {
-                $this->inUse[$id] = $client;
-                $this->issued[$id] = true;
-                $this->tracker?->trackOpen($this->traceId($id), ConnectionKind::Redis);
-
-                return $client;
-            }
-
-            // Probe failed: the dead client is dropped (already removed from idle,
-            // and its issued mark cleared) and we fall through to the next idle
-            // handle, or a fresh one.
-            unset($this->issued[$id]);
+        $client = array_first($this->idle);
+        if ($client === null) {
+            return $this->dispenseFresh();
         }
 
+        $id = spl_object_id($client);
+        unset($this->idle[$id]);
+        if ($this->isLive($client)) {
+            return $this->lend($client);
+        }
+
+        // Probe failed: the dead client is dropped with its issued mark, and
+        // this lease opens a fresh client rather than probe the next one.
+        unset($this->issued[$id]);
+
         return $this->dispenseFresh();
+    }
+
+    /**
+     * The lease's own probe ({@see RedisConnection::isAlive()}): only `true`
+     * proves the client alive, and a throwing probe (phpredis throws from `PING`
+     * on a dropped socket) reads as dead, so heal-on-lease moves on instead of
+     * throwing out of {@see self::acquire()}.
+     */
+    private function isLive(object $client): bool
+    {
+        return new RedisConnection($client, $this->healthCheck)->isAlive();
     }
 
     /**
@@ -197,21 +220,26 @@ final class RedisConnectionPool implements RedisConnectionPoolInterface, Resetta
             ));
         }
 
-        $client = ($this->factory)();
+        try {
+            $client = ($this->factory)();
+        } catch (DatabaseException $error) {
+            // Already the data layer's failure: never wrap it twice.
+            throw $error;
+        } catch (Throwable $error) {
+            throw DatabaseException::fromThrowable($error, 'Could not open a Redis connection.');
+        }
+
+        return $this->lend($client);
+    }
+
+    /** Record the client as borrowed and issued by this pool. */
+    private function lend(object $client): object
+    {
         $id = spl_object_id($client);
         $this->inUse[$id] = $client;
         $this->issued[$id] = true;
-        $this->tracker?->trackOpen($this->traceId($id), ConnectionKind::Redis);
+        $this->tracker?->trackOpen(self::TRACE_PREFIX . $id, ConnectionKind::Redis);
 
         return $client;
-    }
-
-    /**
-     * Stable, kind-scoped trace id so the DIAG-03 ledger never confuses a
-     * recycled `spl_object_id()` with a handle of another kind.
-     */
-    private function traceId(int $clientId): string
-    {
-        return 'redis:' . $clientId;
     }
 }

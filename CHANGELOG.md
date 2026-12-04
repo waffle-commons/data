@@ -5,6 +5,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Released in lockstep with the Waffle Commons umbrella tag.
 
+## [Unreleased]
+
+### Security
+- S-B1-02 (MEDIUM, queue).
+- S-B1-07 (LOW, queue).
+- S-B1-08 (LOW, queue).
+- S-A01-04 (MEDIUM, data).
+- S-A05-01 (MEDIUM, data).
+- S-A05-02 (MEDIUM, data).
+- S-A10-03 (LOW, data).
+- S-A03-04 (LOW, data).
+
+### Added
+- `MongoDriverSession` sends a server time limit (`maxTimeMS`) with every find: the new optional `maxTimeMs` constructor argument, 30 000 ms by default, 0 for none.
+
+### Fixed
+- The in-memory `LIKE` (JSON file store, Firestore's in-memory filter) compiles to the same linear-cost regex as the Mongo compiler, and a regex engine failure (a PCRE limit) throws a `DatabaseException` instead of reading as no match.
+
+### Changed
+- `PDOConnectionPool` keeps the lease policy: its prepared-statement cache moves to `Connection\PreparedStatementCache`, its proof-of-life bookkeeping and ping to `Connection\ConnectionLiveness`, its idle, borrowed and issued handles to `Connection\PdoLeaseBook` (each resettable on its own), and opening and rolling back a handle to `Connection\PdoHandleFactory`; `SQLRepository`'s statement binding, cursor reads, streaming and write transaction move to `Repository\SQLStatementExecutor`. These collaborators, like `Migration\MigrationScriptLocator`, `Migration\MigrationLedgerSession`, `Compiler\MongoName`, `Compiler\MongoLikePattern` and `Compiler\LikeRegex`, are `@internal`. No change of behaviour or public signature (M-data-03).
+- Mongo collection and field names refuse only an empty dotted segment, one starting with `$`, a control character or whitespace, and a `system.` collection; a Firestore document id follows Firestore's own rules (1 to 1500 bytes of UTF-8, not `.`, `..` or `__.*__`) and holds no `/`, `\`, `?`, `#`, `%`, slash look-alike (U+2215, U+2044, U+FF0F, U+29F8), control character or edge Unicode whitespace.
+- `MigrationRunner` keeps only the apply, revert and report decisions: script discovery and reading move to `Migration\MigrationScriptLocator`, the ledger reads and the transactional execution to `Migration\MigrationLedgerSession`; no change of behaviour (M-data-01).
+- The repositories read the first hydrated entity with `array_first()` (PHP 8.5) instead of `[0] ?? null`; no change of behaviour (M-data-06).
+- `mixed` is gone from every docblock type in `src/` (the Firestore REST envelope is typed as a shape, the untrusted inputs of `RowNormaliser` and the GraphQL error reader keep the native `array`), and a test keeps it out (M-data-05).
+- Depends on `waffle-commons/utils` (allowed by the perimeter): the warmup artifact and the JSON store are written through its `AtomicFile` (an unpredictable temporary name, removed on failure).
+- CI: TruffleHog v3.100.1 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
+- Development dependencies: PHPUnit 12.5.45, psalm 6.20.13, igor-php `^0.11.0` and mago `^1.61`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.
+- `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.
+
 ## [0.1.0-beta7] — 2026-11
 
 **Theme: shared limiter and breaker state, reversible migrations and the pool's ping freshness window.**

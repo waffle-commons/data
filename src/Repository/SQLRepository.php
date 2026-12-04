@@ -6,9 +6,6 @@ namespace Waffle\Commons\Data\Repository;
 
 use Generator;
 use InvalidArgumentException;
-use PDO;
-use PDOException;
-use PDOStatement;
 use Throwable;
 use Waffle\Commons\Contracts\Data\Connection\RelationalConnectionPoolInterface;
 use Waffle\Commons\Contracts\Data\Mapper\DataMapperInterface;
@@ -16,19 +13,14 @@ use Waffle\Commons\Contracts\Data\Query\QueryInterface;
 use Waffle\Commons\Contracts\Data\Repository\WritableRepositoryInterface;
 use Waffle\Commons\Contracts\Telemetry\NullTracer;
 use Waffle\Commons\Contracts\Telemetry\TracerInterface;
-use Waffle\Commons\Data\Compiler\CompiledQuery;
-use Waffle\Commons\Data\Compiler\CompiledWrite;
 use Waffle\Commons\Data\Compiler\SQLCompiler;
 use Waffle\Commons\Data\Compiler\SQLWriteCompiler;
-use Waffle\Commons\Data\Exception\DatabaseException;
 use Waffle\Commons\Data\Hydrator\PropertyHookHydrator;
-use Waffle\Commons\Data\Hydrator\RowNormaliser;
 use Waffle\Commons\Data\Query\Criteria;
 use Waffle\Commons\Data\Query\Query;
 use Waffle\Commons\Data\Telemetry\QueryTracer;
 
-use function is_bool;
-use function is_int;
+use function array_first;
 
 /**
  * Stateless relational repository (RFC-022 §3): SQR in, immutable DTOs out.
@@ -52,7 +44,7 @@ final class SQLRepository implements WritableRepositoryInterface
     /** @var PropertyHookHydrator<T> */
     private readonly PropertyHookHydrator $hydrator;
 
-    private readonly RowNormaliser $normaliser;
+    private readonly SQLStatementExecutor $executor;
 
     private readonly SQLWriteCompiler $writeCompiler;
 
@@ -76,7 +68,7 @@ final class SQLRepository implements WritableRepositoryInterface
         ?SQLWriteCompiler $writeCompiler = null,
     ) {
         $this->hydrator = new PropertyHookHydrator($target);
-        $this->normaliser = new RowNormaliser();
+        $this->executor = new SQLStatementExecutor();
         $this->writeCompiler = $writeCompiler ?? new SQLWriteCompiler();
         $this->queryTracer = new QueryTracer(new NullTracer(), 'sql');
     }
@@ -128,14 +120,9 @@ final class SQLRepository implements WritableRepositoryInterface
     {
         $compiled = $this->compiler->compile($query);
         $lease = $this->pool->acquire();
-        $connection = $lease->pdo();
 
         try {
-            $statement = $this->execute($connection, $compiled);
-            $rows = $this->normaliser->normaliseAll($statement->fetchAll(PDO::FETCH_ASSOC));
-            $statement->closeCursor();
-        } catch (PDOException $error) {
-            throw DatabaseException::fromThrowable($error, 'Failed to execute the find query.');
+            $rows = $this->executor->fetchAll($lease->pdo(), $compiled);
         } finally {
             $this->pool->release($lease);
         }
@@ -163,7 +150,7 @@ final class SQLRepository implements WritableRepositoryInterface
         $span = $this->queryTracer->open('findOne');
 
         try {
-            return $this->runFind($bounded)[0] ?? null;
+            return array_first($this->runFind($bounded));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -188,7 +175,7 @@ final class SQLRepository implements WritableRepositoryInterface
                 ? $this->writeCompiler->compileInsert($mapper->target(), $row)
                 : $this->writeCompiler->compileUpdate($mapper->target(), $row, $mapper->identityField(), $id);
 
-            $this->executeWrite($compiled);
+            $this->executor->writeOn($this->pool, $compiled);
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -212,7 +199,10 @@ final class SQLRepository implements WritableRepositoryInterface
                 throw new InvalidArgumentException('Cannot delete an entity that carries no identity.');
             }
 
-            $this->executeWrite($this->writeCompiler->compileDelete($mapper->target(), $mapper->identityField(), $id));
+            $this->executor->writeOn(
+                $this->pool,
+                $this->writeCompiler->compileDelete($mapper->target(), $mapper->identityField(), $id),
+            );
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -239,7 +229,7 @@ final class SQLRepository implements WritableRepositoryInterface
                 ->where(Criteria::eq($mapper->identityField(), $id))
                 ->limit(1);
 
-            return $this->runFind($query)[0] ?? null;
+            return array_first($this->runFind($query));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -258,80 +248,13 @@ final class SQLRepository implements WritableRepositoryInterface
         $span = $this->queryTracer->open('stream');
 
         try {
-            yield from $this->runStream($query);
+            foreach ($this->executor->stream($this->pool, $this->compiler->compile($query)) as $row) {
+                yield $this->hydrator->hydrate($row);
+            }
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
             $span->end();
-        }
-    }
-
-    /**
-     * @return Generator<int, T>
-     *
-     * @throws InvalidArgumentException When the query cannot be represented on
-     *         this backend (e.g. it has no source table).
-     * @throws \Waffle\Commons\Contracts\Data\Exception\DatabaseExceptionInterface
-     * @throws \Waffle\Commons\Contracts\Exception\Validation\ValidationExceptionInterface
-     */
-    private function runStream(QueryInterface $query): Generator
-    {
-        $compiled = $this->compiler->compile($query);
-        $lease = $this->pool->acquire();
-        $connection = $lease->pdo();
-
-        try {
-            $statement = $this->execute($connection, $compiled);
-
-            while (($row = $this->fetchNext($statement)) !== null) {
-                yield $this->hydrator->hydrate($row);
-            }
-
-            $this->close($statement);
-        } finally {
-            // Runs on completion, on failure, and when the consumer abandons
-            // the generator early — the handle always returns to the pool.
-            $this->pool->release($lease);
-        }
-    }
-
-    /**
-     * @throws DatabaseException When the cursor cannot be closed.
-     */
-    private function close(PDOStatement $statement): void
-    {
-        try {
-            $statement->closeCursor();
-        } catch (PDOException $error) {
-            throw DatabaseException::fromThrowable($error, 'Failed to close the cursor.');
-        }
-    }
-
-    /**
-     * @throws DatabaseException When the statement cannot be prepared or executed.
-     */
-    private function execute(PDO $connection, CompiledQuery $compiled): PDOStatement
-    {
-        try {
-            $statement = $connection->prepare($compiled->sql);
-            if ($statement === false) {
-                throw new DatabaseException('Failed to prepare the compiled query.');
-            }
-
-            // Bind with explicit driver types: `execute(array)` would send every
-            // operand as a string, which strict engines reject — on PostgreSQL a
-            // boolean operand would arrive as the invalid literal ''.
-            $position = 1;
-            foreach ($compiled->parameters as $value) {
-                $statement->bindValue($position, $value, $this->parameterType($value));
-                ++$position;
-            }
-
-            $statement->execute();
-
-            return $statement;
-        } catch (PDOException $error) {
-            throw DatabaseException::fromThrowable($error, 'Failed to execute the compiled query.');
         }
     }
 
@@ -349,105 +272,5 @@ final class SQLRepository implements WritableRepositoryInterface
         }
 
         return $this->mapper;
-    }
-
-    /**
-     * Run a compiled mutation inside a transaction on a pooled connection,
-     * rolling back on failure and always returning the connection to the pool.
-     *
-     * @throws \Waffle\Commons\Contracts\Data\Exception\DatabaseExceptionInterface
-     *         When the pool cannot dispense a connection, or the statement
-     *         cannot be prepared or executed.
-     */
-    private function executeWrite(CompiledWrite $compiled): void
-    {
-        $lease = $this->pool->acquire();
-        $connection = $lease->pdo();
-
-        // DBAL-01: when an outer transaction is already open (the failsafe
-        // TransactionIsolationMiddleware pinned this connection and began one),
-        // enlist in it — never open or commit a nested one. The outer scope owns
-        // the commit/rollback so this write becomes part of it and is rolled back
-        // with the request on failure.
-        $ownsTransaction = !$connection->inTransaction();
-
-        try {
-            if ($ownsTransaction) {
-                $connection->beginTransaction();
-            }
-
-            $statement = $connection->prepare($compiled->sql);
-            if ($statement === false) {
-                throw new DatabaseException('Failed to prepare the compiled write.');
-            }
-
-            $position = 1;
-            foreach ($compiled->parameters as $value) {
-                $statement->bindValue($position, $value, $this->parameterType($value));
-                ++$position;
-            }
-
-            $statement->execute();
-
-            if ($ownsTransaction) {
-                $connection->commit();
-            }
-        } catch (PDOException $error) {
-            if ($ownsTransaction) {
-                $this->rollBack($connection);
-            }
-
-            throw DatabaseException::fromThrowable($error, 'Failed to execute the compiled write.');
-        } catch (DatabaseException $error) {
-            if ($ownsTransaction) {
-                $this->rollBack($connection);
-            }
-
-            throw $error;
-        } finally {
-            $this->pool->release($lease);
-        }
-    }
-
-    /**
-     * Roll back an open transaction during write recovery (RFC-022 §6). A
-     * connection already severed mid-flight cannot roll back — it is left for
-     * the pool's ping-before-dispense / reset cycle to reap.
-     */
-    private function rollBack(PDO $connection): void
-    {
-        if (!$connection->inTransaction()) {
-            return;
-        }
-
-        try {
-            $connection->rollBack();
-        } catch (PDOException) {
-            // Connection is already broken; the pool reaps it on next dispense.
-        }
-    }
-
-    private function parameterType(int|float|string|bool|null $value): int
-    {
-        return match (true) {
-            $value === null => PDO::PARAM_NULL,
-            is_bool($value) => PDO::PARAM_BOOL,
-            is_int($value) => PDO::PARAM_INT,
-            default => PDO::PARAM_STR,
-        };
-    }
-
-    /**
-     * @return array<string, int|float|string|bool|null>|null
-     *
-     * @throws DatabaseException When the cursor read fails or yields a non-row.
-     */
-    private function fetchNext(PDOStatement $statement): ?array
-    {
-        try {
-            return $this->normaliser->fromFetch($statement);
-        } catch (PDOException $error) {
-            throw DatabaseException::fromThrowable($error, 'Failed to fetch the next row from the cursor.');
-        }
     }
 }

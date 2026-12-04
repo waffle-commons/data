@@ -17,6 +17,7 @@ use Waffle\Commons\Data\Query\Query;
 use Waffle\Commons\Data\Storage\JsonFileStore;
 use Waffle\Commons\Data\Telemetry\QueryTracer;
 
+use function array_first;
 use function array_values;
 
 /**
@@ -123,7 +124,7 @@ final class JsonFileRepository implements WritableRepositoryInterface
         $span = $this->queryTracer->open('findOne');
 
         try {
-            return $this->runFind($bounded)[0] ?? null;
+            return array_first($this->runFind($bounded));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {

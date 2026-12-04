@@ -30,7 +30,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - The repositories read the first hydrated entity with `array_first()` (PHP 8.5) instead of `[0] ?? null`; no change of behaviour (M-data-06).
 - `mixed` is gone from every docblock type in `src/` (the Firestore REST envelope is typed as a shape, the untrusted inputs of `RowNormaliser` and the GraphQL error reader keep the native `array`), and a test keeps it out (M-data-05).
 - Depends on `waffle-commons/utils` (allowed by the perimeter): the warmup artifact and the JSON store are written through its `AtomicFile` (an unpredictable temporary name, removed on failure).
-- CI: TruffleHog v3.100.0 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
+- CI: TruffleHog v3.100.1 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.20.13, igor-php `^0.11.0` and mago `^1.61`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.
 - `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.
 

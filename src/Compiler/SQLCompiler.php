@@ -29,8 +29,9 @@ final class SQLCompiler
     ) {}
 
     /**
-     * @throws InvalidArgumentException When the query has no source table or a
-     *                                  set predicate carries no values.
+     * @throws InvalidArgumentException When the query has no source table, a set
+     *                                  predicate carries no values, or an identifier
+     *                                  fails the dialect's allow-list.
      */
     public function compile(QueryInterface $query): CompiledQuery
     {
@@ -48,6 +49,7 @@ final class SQLCompiler
         return new CompiledQuery($sql, $parameters);
     }
 
+    /** @throws InvalidArgumentException When a field is not a valid identifier (the dialect's allow-list). */
     private function projection(QueryInterface $query): string
     {
         if ($query->fields === []) {

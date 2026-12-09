@@ -7,7 +7,9 @@ namespace WaffleTests\Commons\Data\Migration;
 use InvalidArgumentException;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
+use RuntimeException;
 use Waffle\Commons\Contracts\Config\ConfigInterface;
+use Waffle\Commons\Contracts\Config\Exception\InvalidConfigurationExceptionInterface;
 use Waffle\Commons\Contracts\Data\Migration\Enum\MigrationStatus;
 use Waffle\Commons\Contracts\Data\Migration\MigrationState;
 use Waffle\Commons\Data\Compiler\SQLDialect;
@@ -176,6 +178,25 @@ final class MigrationRunnerTest extends AbstractTestCase
 
         self::assertSame([], $runner->run());
         self::assertTrue($this->tableExists($pdo, 'waffle_migrations'));
+    }
+
+    public function testAMigrationsPathThatIsNotAStringIsTheRunnersOwnFailure(): void
+    {
+        // The runner's contract declares DatabaseExceptionInterface only: a misconfigured path surfaces as one.
+        $notAString = new class('waffle.database.migrations_path is not a string.') extends RuntimeException implements
+            InvalidConfigurationExceptionInterface {};
+        $runner = new MigrationRunner(
+            $this->poolFor($this->sqlite()),
+            new MigrationsPathConfig($this->migrationsDir, $notAString),
+        );
+
+        try {
+            $runner->status();
+            self::fail('A migrations path that is not a string must fail.');
+        } catch (DatabaseException $e) {
+            self::assertSame($notAString, $e->getPrevious());
+            self::assertStringContainsString('Cannot read the migrations path', $e->getMessage());
+        }
     }
 
     public function testMissingDirectoryIsTreatedAsNoMigrations(): void

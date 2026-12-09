@@ -7,6 +7,7 @@ namespace WaffleTests\Commons\Data\Compiler;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Waffle\Commons\Contracts\Data\Enum\Operator;
 use Waffle\Commons\Data\Compiler\CompiledGraphQLQuery;
 use Waffle\Commons\Data\Compiler\GraphQLCompiler;
 use Waffle\Commons\Data\Query\Comparison;
@@ -22,6 +23,33 @@ use const JSON_THROW_ON_ERROR;
 #[CoversClass(CompiledGraphQLQuery::class)]
 final class GraphQLCompilerTest extends AbstractTestCase
 {
+    public function testANullOperandCompilesToIsNull(): void
+    {
+        // D-094: `_is_null`, with no variable to bind.
+        $query = Query::select('id')
+            ->from('posts')
+            ->where(Criteria::eq('deleted_at', null), Criteria::neq('author', null));
+
+        $compiled = new GraphQLCompiler()->compile($query);
+
+        self::assertSame(
+            'query { posts(where: {deleted_at: {_is_null: true}, author: {_is_null: false}}) { id } }',
+            $compiled->query,
+        );
+        self::assertSame([], $compiled->variables);
+    }
+
+    public function testANullOperandWithAnyOtherOperatorIsRejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new GraphQLCompiler()->compile(
+            Query::select('id')
+                ->from('posts')
+                ->where(new Comparison('rank', Operator::GreaterThanOrEqual, [null])),
+        );
+    }
+
     public function testCompilesFilterProjectionAndPagination(): void
     {
         $query = Query::select('id', 'title')
@@ -87,7 +115,6 @@ final class GraphQLCompilerTest extends AbstractTestCase
         yield 'integer' => [7, '$v0: Int!'];
         yield 'float' => [1.5, '$v0: Float!'];
         yield 'boolean' => [true, '$v0: Boolean!'];
-        yield 'null is nullable' => [null, '$v0: String'];
     }
 
     #[DataProvider('variableTypeProvider')]

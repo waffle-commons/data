@@ -64,6 +64,19 @@ final class SqlCrudTest extends AbstractTestCase
         self::assertSame(1.0, $found->score);
     }
 
+    public function testSaveInsertsARecordWithAClientGeneratedIdentity(): void
+    {
+        // D-095: an identity no record holds yet is inserted; a plain UPDATE wrote nothing and save() returned.
+        $repository = $this->repository();
+
+        $repository->save(new PersonRow(42, 'zoe', 7.5));
+
+        $found = $repository->findById(42);
+        self::assertInstanceOf(PersonRow::class, $found);
+        self::assertSame('zoe', $found->name);
+        self::assertSame(7.5, $found->score);
+    }
+
     public function testSaveInsertsANewRow(): void
     {
         $repository = $this->repository();

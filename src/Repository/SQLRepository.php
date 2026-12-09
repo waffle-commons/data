@@ -173,7 +173,7 @@ final class SQLRepository implements WritableRepositoryInterface
 
             $compiled = $id === null
                 ? $this->writeCompiler->compileInsert($mapper->target(), $row)
-                : $this->writeCompiler->compileUpdate($mapper->target(), $row, $mapper->identityField(), $id);
+                : $this->writeCompiler->compileUpsert($mapper->target(), $row, $mapper->identityField(), $id);
 
             $this->executor->writeOn($this->pool, $compiled);
         } catch (Throwable $error) {

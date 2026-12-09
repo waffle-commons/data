@@ -7,6 +7,7 @@ namespace Waffle\Commons\Data\Migration;
 use Closure;
 use InvalidArgumentException;
 use Waffle\Commons\Contracts\Config\ConfigInterface;
+use Waffle\Commons\Contracts\Config\Exception\InvalidConfigurationExceptionInterface;
 use Waffle\Commons\Contracts\Data\Connection\RelationalConnectionPoolInterface;
 use Waffle\Commons\Contracts\Data\Exception\DatabaseExceptionInterface;
 use Waffle\Commons\Contracts\Data\Migration\Enum\MigrationStatus;
@@ -200,10 +201,22 @@ final class MigrationRunner implements MigrationRunnerInterface
         }
     }
 
+    /**
+     * @throws DatabaseException When the configured migrations path is not a string: the runner reports it as its
+     *                           own failure, the one its contract declares.
+     */
     private function scripts(): MigrationScriptLocator
     {
-        return new MigrationScriptLocator(
-            $this->config->getString(self::PATH_KEY, self::DEFAULT_PATH) ?? self::DEFAULT_PATH,
-        );
+        try {
+            $path = $this->config->getString(self::PATH_KEY, self::DEFAULT_PATH) ?? self::DEFAULT_PATH;
+        } catch (InvalidConfigurationExceptionInterface $failure) {
+            throw DatabaseException::fromThrowable($failure, sprintf(
+                'Cannot read the migrations path "%s": %s',
+                self::PATH_KEY,
+                $failure->getMessage(),
+            ));
+        }
+
+        return new MigrationScriptLocator($path);
     }
 }

@@ -27,6 +27,27 @@ use WaffleTests\Commons\Data\AbstractTestCase;
 #[CoversClass(MongoLikePattern::class)]
 final class MongoCompilerTest extends AbstractTestCase
 {
+    public function testANullOperandTestsForNullWithEqAndNe(): void
+    {
+        $query = Query::select()->from('posts')->where(Criteria::eq('deleted_at', null), Criteria::neq('author', null));
+
+        $compiled = new MongoCompiler()->compile($query);
+
+        self::assertSame(['deleted_at' => ['$eq' => null], 'author' => ['$ne' => null]], $compiled->filter);
+    }
+
+    public function testANullOperandWithAnyOtherOperatorIsRejected(): void
+    {
+        // D-094: MongoDB tests for null with $eq and $ne only.
+        $this->expectException(InvalidArgumentException::class);
+
+        new MongoCompiler()->compile(
+            Query::select()
+                ->from('posts')
+                ->where(new Comparison('rank', Operator::LessThan, [null])),
+        );
+    }
+
     public function testEqualityCompilesToExplicitEqDocument(): void
     {
         $query = Query::select()->from('posts')->where(Criteria::eq('status', 'published'));

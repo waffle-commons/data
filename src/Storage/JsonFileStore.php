@@ -82,7 +82,8 @@ final class JsonFileStore
      *
      * @return list<array<string, int|float|string|bool|null>>
      *
-     * @throws DatabaseException When the file cannot be read or holds corrupt data.
+     * @throws DatabaseException         When the file cannot be read or holds corrupt data.
+     * @throws \InvalidArgumentException When a null operand comes with an operator other than = and <> (D-094).
      */
     public function query(string $path, QueryInterface $query): array
     {

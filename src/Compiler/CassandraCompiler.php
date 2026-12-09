@@ -125,6 +125,8 @@ final class CassandraCompiler
      */
     private function predicate(ComparisonInterface $comparison): array
     {
+        // CQL has no null test in a WHERE clause (D-094).
+        NullOperand::reject($comparison);
         $column = $this->quoteIdentifier($comparison->field);
         // Resolve the token first: an unsupported operator throws here, before any
         // set-membership handling, so only CQL-valid operators reach the branches.

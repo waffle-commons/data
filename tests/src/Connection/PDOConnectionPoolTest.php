@@ -77,7 +77,6 @@ final class PDOConnectionPoolTest extends AbstractTestCase
         $lease = $pool->acquire();
         $statement = $lease->pdo()->query('SELECT 1');
 
-        self::assertSame(ConnectionKind::Pdo, $lease->kind());
         self::assertTrue($lease->isAlive());
         self::assertSame(1, $pool->activeCount());
         self::assertSame(0, $pool->idleCount());
@@ -117,7 +116,6 @@ final class PDOConnectionPoolTest extends AbstractTestCase
         // The warm connection passed its ping and was handed back out: the lease
         // wrapper differs, but it wraps the same underlying PDO handle.
         self::assertSame($first->pdo(), $second->pdo());
-        self::assertSame($first->id(), $second->id());
     }
 
     public function testDeadIdleConnectionIsRecycledAndReconnected(): void

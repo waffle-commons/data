@@ -48,7 +48,6 @@ final class RedisConnectionPoolTest extends AbstractTestCase
 
         $lease = $pool->acquire();
 
-        self::assertSame(ConnectionKind::Redis, $lease->kind());
         self::assertTrue($lease->isAlive());
         self::assertInstanceOf(FakeRedisClient::class, $lease->client());
         self::assertSame(1, $pool->activeCount());
@@ -74,7 +73,6 @@ final class RedisConnectionPoolTest extends AbstractTestCase
         $second = $pool->acquire();
 
         self::assertSame($first->client(), $second->client());
-        self::assertSame($first->id(), $second->id());
     }
 
     public function testDeadIdleClientIsRecycledAndReconnected(): void

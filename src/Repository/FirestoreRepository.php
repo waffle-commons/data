@@ -192,6 +192,7 @@ final class FirestoreRepository implements WritableRepositoryInterface
      *
      * @throws \Waffle\Commons\Contracts\Data\Exception\DatabaseExceptionInterface
      * @throws \Waffle\Commons\Contracts\Exception\Validation\ValidationExceptionInterface
+     * @throws \InvalidArgumentException When a null operand comes with an operator other than = and <> (D-094).
      */
     private function runFind(QueryInterface $query): array
     {

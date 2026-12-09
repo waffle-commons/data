@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Data\Evaluation;
 
+use InvalidArgumentException;
 use Waffle\Commons\Contracts\Data\Enum\Direction;
 use Waffle\Commons\Contracts\Data\Enum\Operator;
 use Waffle\Commons\Contracts\Data\Query\ComparisonInterface;
 use Waffle\Commons\Contracts\Data\Query\QueryInterface;
 use Waffle\Commons\Data\Compiler\LikeRegex;
+use Waffle\Commons\Data\Compiler\NullOperand;
 use Waffle\Commons\Data\Exception\DatabaseException;
 
 use function array_filter;
@@ -39,10 +41,16 @@ final class InMemoryEvaluator
      *
      * @return list<array<string, int|float|string|bool|null>>
      *
-     * @throws DatabaseException When a `LIKE` pattern cannot be evaluated.
+     * @throws DatabaseException        When a `LIKE` pattern cannot be evaluated.
+     * @throws InvalidArgumentException When a null operand comes with an operator other than = and <> (D-094).
      */
     public function evaluate(QueryInterface $query, array $rows): array
     {
+        // Checked once, before any row: an empty set must not hide an invalid query.
+        foreach ($query->criteria as $comparison) {
+            NullOperand::check($comparison);
+        }
+
         $filtered = array_values(array_filter(
             $rows,
             /**

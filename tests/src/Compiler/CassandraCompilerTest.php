@@ -20,6 +20,15 @@ use WaffleTests\Commons\Data\AbstractTestCase;
 #[CoversClass(CompiledCassandraQuery::class)]
 final class CassandraCompilerTest extends AbstractTestCase
 {
+    public function testANullOperandIsRejected(): void
+    {
+        // D-094: CQL has no null test in a WHERE clause.
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('no null tests');
+
+        new CassandraCompiler()->compile(Query::select()->from('users')->where(Criteria::eq('deleted_at', null)));
+    }
+
     public function testCompilesProjectionEqualityAndFlagsFiltering(): void
     {
         $query = Query::select('id', 'email')->from('users')->where(Criteria::eq('status', 'active'));

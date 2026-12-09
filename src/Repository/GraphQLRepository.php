@@ -157,7 +157,7 @@ final class GraphQLRepository implements WritableRepositoryInterface
     }
 
     /**
-     * Insert (null identity) or update-by-pk (by identity) via a Hasura-style
+     * Insert (null identity) or upsert (by identity, D-095) via a Hasura-style
      * parameterised mutation.
      *
      * @throws Throwable When the repository has no mapper or the backend write fails.
@@ -174,7 +174,7 @@ final class GraphQLRepository implements WritableRepositoryInterface
 
             $mutation = $id === null
                 ? $this->mutationCompiler->compileInsert($mapper->target(), $mapper->identityField(), $row)
-                : $this->mutationCompiler->compileUpdate($mapper->target(), $mapper->identityField(), $id, $row);
+                : $this->mutationCompiler->compileUpsert($mapper->target(), $mapper->identityField(), $id, $row);
 
             $this->executor->mutate($mutation);
         } catch (Throwable $error) {

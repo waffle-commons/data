@@ -13,7 +13,7 @@ final class FakeIdentity implements UserIdentityInterface
 {
     /**
      * @param list<string>         $roles
-     * @param array<string, mixed> $claims
+     * @param array<string, scalar|array|null> $claims
      */
     public function __construct(
         public string $subject = 'user-1',

@@ -33,6 +33,11 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - CI: TruffleHog v3.100.1 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.21.4, igor-php `^0.11.0` and mago `^1.61`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.
 - `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.
+- `PdoConnection` and `RedisConnection` drop `kind()` and `id()`, removed from the contracts: the pool tracks the handle itself (D-085, D-086).
+- `PdoConnection::isAlive()` catches any `Throwable`: the probe never throws, as the contract states (D-084).
+- `MigrationRunner` reports a migrations path configured with a value that is not a string as a `DatabaseException`, the failure its contract declares, with the configuration error as its previous exception.
+- A null operand means IS NULL with `Criteria::eq()` and IS NOT NULL with `Criteria::neq()` on every backend, as `ComparisonInterface` now states. The SQL compiler emits `IS NULL` and `IS NOT NULL`: `= ?` bound to null matched no row. The GraphQL compiler emits `_is_null`, and MongoDB, Firestore and the in-memory evaluator test for null natively. A null operand with any other operator, a set (`IN`, `NOT IN`) included, throws `InvalidArgumentException`; the in-memory evaluator checks before any row. The Cassandra compiler, whose CQL has no null test, rejects any null operand (D-094).
+- `save()` with an identity persists whether or not a record with it exists (D-095). `SQLRepository` compiles the upsert of its dialect (`SQLWriteCompiler::compileUpsert()`): `ON DUPLICATE KEY UPDATE` on MySQL and MariaDB, `ON CONFLICT … DO UPDATE` on PostgreSQL and SQLite (3.24 or later), `MERGE` on SQL Server (`WITH (HOLDLOCK)`) and Oracle. `GraphQLRepository` inserts with `on_conflict` on the primary-key constraint under its default name, `{target}_pkey` (`GraphQLMutationCompiler::compileUpsert()`). Both ran a plain update before, which stored nothing for an identity no record held yet.
 
 ## [0.1.0-beta7] — 2026-11
 

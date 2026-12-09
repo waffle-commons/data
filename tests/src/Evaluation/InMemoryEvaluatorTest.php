@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace WaffleTests\Commons\Data\Evaluation;
 
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Waffle\Commons\Contracts\Data\Enum\Direction;
 use Waffle\Commons\Contracts\Data\Enum\Operator;
@@ -43,6 +44,26 @@ final class InMemoryEvaluatorTest extends AbstractTestCase
     private static function ids(array $rows): array
     {
         return array_values(array_column($rows, 'id'));
+    }
+
+    public function testANullOperandTestsForNull(): void
+    {
+        // D-094: a missing field reads as null, as an absent column would.
+        $rows = [['id' => 1, 'email' => null], ['id' => 2, 'email' => 'bob@example.test'], ['id' => 3]];
+
+        $isNull = new InMemoryEvaluator()->evaluate(Query::select()->where(Criteria::eq('email', null)), $rows);
+        $isNotNull = new InMemoryEvaluator()->evaluate(Query::select()->where(Criteria::neq('email', null)), $rows);
+
+        self::assertSame([1, 3], self::ids($isNull));
+        self::assertSame([2], self::ids($isNotNull));
+    }
+
+    public function testANullOperandWithAnyOtherOperatorIsRejectedBeforeAnyRow(): void
+    {
+        // Checked before any row: an empty set must not hide an invalid query.
+        $this->expectException(InvalidArgumentException::class);
+
+        new InMemoryEvaluator()->evaluate(Query::select()->where(new Comparison('age', Operator::In, [30, null])), []);
     }
 
     public function testEqualityFiltersStrictly(): void

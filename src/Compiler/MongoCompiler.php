@@ -56,6 +56,8 @@ final class MongoCompiler
         $filter = [];
 
         foreach ($query->criteria as $comparison) {
+            // MongoDB tests for null with $eq and $ne; a null operand with any other operator is refused (D-094).
+            NullOperand::check($comparison);
             // Merge every predicate on a field into one operator document so
             // `gt` AND `lt` on the same field coexist instead of overwriting.
             $field = MongoName::field($comparison->field);

@@ -6,10 +6,7 @@ namespace Waffle\Commons\Data\Connection;
 
 use Closure;
 use Throwable;
-use Waffle\Commons\Contracts\Data\Connection\ConnectionKind;
 use Waffle\Commons\Contracts\Data\Connection\RedisConnectionInterface;
-
-use function spl_object_id;
 
 /**
  * Request-scoped lease wrapping a pooled Redis client handle.
@@ -34,18 +31,6 @@ final readonly class RedisConnection implements RedisConnectionInterface
     public function client(): object
     {
         return $this->client;
-    }
-
-    #[\Override]
-    public function kind(): ConnectionKind
-    {
-        return ConnectionKind::Redis;
-    }
-
-    #[\Override]
-    public function id(): int
-    {
-        return spl_object_id($this->client);
     }
 
     /**

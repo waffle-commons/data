@@ -42,11 +42,16 @@ final class ConnectionLiveness implements ResettableInterface
     /**
      * Whether the connection may be dispensed: proven alive inside the window,
      * or answering the ping now (which renews its proof). A connection that
-     * fails the ping loses its proof.
+     * fails the ping loses its proof. So does one still inside a transaction,
+     * whatever its proof: a lease starts outside one, and the pool's reset has
+     * already tried the rollback, so it failed, as it does on a connection the
+     * database dropped mid-transaction. Dispensed inside the window, that
+     * connection would fail the next request on `beginTransaction()`. The check
+     * reads the driver's own state, without a round trip.
      */
     public function isLive(int $id, PDO $connection): bool
     {
-        if ($this->isFresh($id) || $this->verify($id, $connection)) {
+        if (!$connection->inTransaction() && ($this->isFresh($id) || $this->verify($id, $connection))) {
             return true;
         }
 

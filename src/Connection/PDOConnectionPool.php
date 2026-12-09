@@ -91,7 +91,9 @@ final class PDOConnectionPool implements RelationalConnectionPoolInterface, Rese
      *                                        default, pings on every dispense. The trade-off: a
      *                                        connection the database dropped can fail requests
      *                                        for up to this long after it was last proven alive;
-     *                                        an older one is pinged and, if dead, replaced.
+     *                                        an older one is pinged and, if dead, replaced. One
+     *                                        left inside a transaction its rollback could not end
+     *                                        is never dispensed again, inside the window or not.
      *
      * @throws DatabaseException When $maxConnections is below 1 or $pingFreshnessMs is negative.
      */

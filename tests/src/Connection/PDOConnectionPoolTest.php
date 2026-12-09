@@ -261,13 +261,41 @@ final class PDOConnectionPoolTest extends AbstractTestCase
         $pool = new PDOConnectionPool(static fn(): PDO => $pdo);
 
         // The request crashed mid-transaction and the socket is gone: the rollback
-        // throws, and reset() must still recycle the handle (the next ping culls it).
+        // throws, and reset() must still recycle the handle (the next dispense culls it).
         $pool->acquire()->pdo()->beginTransaction();
         $pool->reset();
 
         self::assertSame(1, $pdo->rollBackAttempts);
         self::assertSame(0, $pool->activeCount());
         self::assertSame(1, $pool->idleCount());
+    }
+
+    /**
+     * [CARRY-01] skips the ping inside the window. A connection whose rollback failed
+     * (the database dropped it mid-transaction) must not ride on its proof of life:
+     * the next request would fail on beginTransaction(), "There is already an active
+     * transaction".
+     */
+    public function testASeveredConnectionIsNotDispensedAgainInsideTheFreshnessWindow(): void
+    {
+        $severed = new SeveredRollbackPdo();
+        $fresh = new PDO('sqlite::memory:');
+        $opened = new class {
+            public int $count = 0;
+        };
+        $pool = new PDOConnectionPool(static fn(): PDO => ++$opened->count === 1
+            ? $severed
+            : $fresh, pingFreshnessMs: 60_000);
+
+        $pool->beginRequestScope()->pdo()->beginTransaction();
+        $pool->endRequestScope();
+        $pool->reset();
+        $next = $pool->beginRequestScope()->pdo();
+
+        self::assertSame(1, $severed->rollBackAttempts);
+        self::assertSame($fresh, $next);
+        self::assertFalse($next->inTransaction());
+        self::assertSame(2, $opened->count);
     }
 
     public function testPreparedStatementsAreCachedPerConnection(): void

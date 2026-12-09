@@ -21,6 +21,11 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - `MongoDriverSession` sends a server time limit (`maxTimeMS`) with every find: the new optional `maxTimeMs` constructor argument, 30 000 ms by default, 0 for none.
 
 ### Fixed
+- `PDOConnectionPool` no longer dispenses a connection still inside a transaction. When the database drops a
+  connection mid-transaction, the rollback fails and the connection stays inside its transaction; with a ping
+  freshness window ([CARRY-01]) it was dispensed again without the probe, and each request that leased it inside
+  the window failed with "There is already an active transaction". It is now culled at its next dispense, and a
+  new connection opened. Found by the beta8 soak's database-restart fault (STAB-01).
 - The seven repositories' `$queryTracer` carries `#[WorkerSafe]`. A container now locks on every boot
   (D-076), and its dev-mode compliance scan (DIAG-02) refuses a shared service's mutable property: an
   application that registered a repository instance failed to boot in development. The tracer is set

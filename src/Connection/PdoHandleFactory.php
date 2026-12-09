@@ -67,8 +67,9 @@ final readonly class PdoHandleFactory
                 $connection->rollBack();
             }
         } catch (PDOException) {
-            // A dead connection mid-transaction cannot be rolled back; it is
-            // culled by the next ping-before-dispense probe on its way out.
+            // A dead connection mid-transaction cannot be rolled back. Still
+            // inside its transaction, it is culled at its next dispense, inside
+            // the ping freshness window too (ConnectionLiveness::isLive()).
         }
     }
 }

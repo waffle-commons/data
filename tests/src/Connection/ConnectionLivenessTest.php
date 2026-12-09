@@ -26,6 +26,22 @@ final class ConnectionLivenessTest extends AbstractTestCase
         self::assertFalse($liveness->isLive(1, $pdo));
     }
 
+    public function testAConnectionStillInsideATransactionIsNeverLiveAndLosesItsProof(): void
+    {
+        // A fresh proof inside the window: only the open transaction turns the connection away.
+        $pdo = new PDO('sqlite::memory:');
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $liveness = new ConnectionLiveness('SELECT * FROM missing_table', 60_000);
+
+        $liveness->prove(1);
+        $pdo->beginTransaction();
+        self::assertFalse($liveness->isLive(1, $pdo));
+
+        // Its proof went with it: out of the transaction, only the probe, which fails, could make it live.
+        $pdo->rollBack();
+        self::assertFalse($liveness->isLive(1, $pdo));
+    }
+
     public function testRetainKeepsOnlyTheGivenConnectionsProofs(): void
     {
         $pdo = new PDO('sqlite::memory:');

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Waffle\Commons\Data\Repository;
 
 use Generator;
+use IgorPhp\IgorBundle\Attribute\WorkerSafe;
 use InvalidArgumentException;
 use Throwable;
 use Waffle\Commons\Contracts\Data\Mapper\DataMapperInterface;
@@ -40,6 +41,9 @@ final class GraphQLRepository implements WritableRepositoryInterface
 
     private readonly GraphQLMutationCompiler $mutationCompiler;
 
+    #[WorkerSafe(
+        reason: 'set by the constructor, or on the fresh clone withTracer() returns; a repository the container shares never reassigns it',
+    )]
     private QueryTracer $queryTracer;
 
     /**

@@ -53,6 +53,9 @@ final class FirestoreRepository implements WritableRepositoryInterface
 
     private readonly InMemoryEvaluator $evaluator;
 
+    #[WorkerSafe(
+        reason: 'set by the constructor, or on the fresh clone withTracer() returns; a repository the container shares never reassigns it',
+    )]
     private QueryTracer $queryTracer;
 
     /**

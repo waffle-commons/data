@@ -53,6 +53,9 @@ final class KeyValueRepository implements WritableRepositoryInterface
 
     private readonly RowNormaliser $normaliser;
 
+    #[WorkerSafe(
+        reason: 'set by the constructor, or on the fresh clone withTracer() returns; a repository the container shares never reassigns it',
+    )]
     private QueryTracer $queryTracer;
 
     /**

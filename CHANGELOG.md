@@ -21,6 +21,10 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - `MongoDriverSession` sends a server time limit (`maxTimeMS`) with every find: the new optional `maxTimeMs` constructor argument, 30 000 ms by default, 0 for none.
 
 ### Fixed
+- The seven repositories' `$queryTracer` carries `#[WorkerSafe]`. A container now locks on every boot
+  (D-076), and its dev-mode compliance scan (DIAG-02) refuses a shared service's mutable property: an
+  application that registered a repository instance failed to boot in development. The tracer is set
+  by the constructor, or on the fresh clone `withTracer()` returns.
 - The in-memory `LIKE` (JSON file store, Firestore's in-memory filter) compiles to the same linear-cost regex as the Mongo compiler, and a regex engine failure (a PCRE limit) throws a `DatabaseException` instead of reading as no match.
 
 ### Changed

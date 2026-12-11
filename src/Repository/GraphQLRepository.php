@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Waffle\Commons\Data\Repository;
 
 use Generator;
+use IgorPhp\IgorBundle\Attribute\WorkerSafe;
 use InvalidArgumentException;
 use Throwable;
 use Waffle\Commons\Contracts\Data\Mapper\DataMapperInterface;
@@ -19,6 +20,8 @@ use Waffle\Commons\Data\Hydrator\PropertyHookHydrator;
 use Waffle\Commons\Data\Query\Criteria;
 use Waffle\Commons\Data\Query\Query;
 use Waffle\Commons\Data\Telemetry\QueryTracer;
+
+use function array_first;
 
 /**
  * Stateless repository over a GraphQL endpoint (RFC-022 §3 + §4.3): the
@@ -38,6 +41,9 @@ final class GraphQLRepository implements WritableRepositoryInterface
 
     private readonly GraphQLMutationCompiler $mutationCompiler;
 
+    #[WorkerSafe(
+        reason: 'set by the constructor, or on the fresh clone withTracer() returns; a repository the container shares never reassigns it',
+    )]
     private QueryTracer $queryTracer;
 
     /**
@@ -126,7 +132,7 @@ final class GraphQLRepository implements WritableRepositoryInterface
         $span = $this->queryTracer->open('findOne');
 
         try {
-            return $this->runFind($bounded)[0] ?? null;
+            return array_first($this->runFind($bounded));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -155,7 +161,7 @@ final class GraphQLRepository implements WritableRepositoryInterface
     }
 
     /**
-     * Insert (null identity) or update-by-pk (by identity) via a Hasura-style
+     * Insert (null identity) or upsert (by identity, D-095) via a Hasura-style
      * parameterised mutation.
      *
      * @throws Throwable When the repository has no mapper or the backend write fails.
@@ -172,7 +178,7 @@ final class GraphQLRepository implements WritableRepositoryInterface
 
             $mutation = $id === null
                 ? $this->mutationCompiler->compileInsert($mapper->target(), $mapper->identityField(), $row)
-                : $this->mutationCompiler->compileUpdate($mapper->target(), $mapper->identityField(), $id, $row);
+                : $this->mutationCompiler->compileUpsert($mapper->target(), $mapper->identityField(), $id, $row);
 
             $this->executor->mutate($mutation);
         } catch (Throwable $error) {
@@ -230,7 +236,7 @@ final class GraphQLRepository implements WritableRepositoryInterface
                 ->where(Criteria::eq($mapper->identityField(), $id))
                 ->limit(1);
 
-            return $this->runFind($query)[0] ?? null;
+            return array_first($this->runFind($query));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {

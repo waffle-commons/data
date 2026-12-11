@@ -22,9 +22,13 @@ final class FakeFirestoreClient implements FirestoreClientInterface
 
     private int $autoId = 0;
 
+    private ?string $lastDocumentId = null;
+
     #[\Override]
     public function getDocument(string $path, string $id): ?array
     {
+        $this->lastDocumentId = $id;
+
         return $this->documents[$path][$id] ?? null;
     }
 
@@ -49,6 +53,7 @@ final class FakeFirestoreClient implements FirestoreClientInterface
     #[\Override]
     public function setDocument(string $path, ?string $id, array $row): string
     {
+        $this->lastDocumentId = $id;
         $id ??= 'auto-' . ++$this->autoId;
         $this->documents[$path][$id] = $row;
 
@@ -58,7 +63,18 @@ final class FakeFirestoreClient implements FirestoreClientInterface
     #[\Override]
     public function deleteDocument(string $path, string $id): void
     {
+        $this->lastDocumentId = $id;
         unset($this->documents[$path][$id]);
+    }
+
+    /**
+     * The document id the repository last passed to a get, set or delete call
+     * (null when none has reached the client, or when a save asked for an
+     * auto-assigned id).
+     */
+    public function lastDocumentId(): ?string
+    {
+        return $this->lastDocumentId;
     }
 
     /**

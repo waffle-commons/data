@@ -22,7 +22,10 @@ use WaffleTests\Commons\Data\Fixture\PersonRow;
 #[CoversClass(GraphQLExecutor::class)]
 final class GraphQLCrudTest extends AbstractTestCase
 {
-    private function executor(string $responseBody, int $status = 200): GraphQLExecutor
+    /**
+     * @param \ArrayObject<int, string>|null $sent Receives each request body the executor sends.
+     */
+    private function executor(string $responseBody, int $status = 200, ?\ArrayObject $sent = null): GraphQLExecutor
     {
         $request = $this->createStub(RequestInterface::class);
         $request->method('withHeader')->willReturnSelf();
@@ -32,7 +35,14 @@ final class GraphQLCrudTest extends AbstractTestCase
         $requestFactory->method('createRequest')->willReturn($request);
 
         $streamFactory = $this->createStub(StreamFactoryInterface::class);
-        $streamFactory->method('createStream')->willReturn($this->createStub(StreamInterface::class));
+        $stream = $this->createStub(StreamInterface::class);
+        $streamFactory
+            ->method('createStream')
+            ->willReturnCallback(static function (string $content) use ($sent, $stream): StreamInterface {
+                $sent?->append($content);
+
+                return $stream;
+            });
 
         $body = $this->createStub(StreamInterface::class);
         $body->method('__toString')->willReturn($responseBody);
@@ -64,13 +74,21 @@ final class GraphQLCrudTest extends AbstractTestCase
         $this->addToAssertionCount(1); // No exception ⇒ the mutation was accepted.
     }
 
-    public function testSaveUpdateSucceedsOnACleanResponse(): void
+    public function testAnIdentifiedSaveSendsTheUpsert(): void
     {
-        $repository = $this->repository($this->executor('{"data":{"update_people_by_pk":{"id":7}}}'));
+        // D-095: update-by-pk wrote nothing for an identity no record held yet; the upsert inserts it.
+        /** @var \ArrayObject<int, string> $sent */
+        $sent = new \ArrayObject();
+        $repository = $this->repository($this->executor('{"data":{"insert_people_one":{"id":7}}}', 200, $sent));
 
         $repository->save(new PersonRow(7, 'ada', 9.5));
 
-        $this->addToAssertionCount(1);
+        self::assertCount(1, $sent);
+        self::assertStringContainsString(
+            'insert_people_one(object: $object, on_conflict: {constraint: people_pkey, update_columns: [name, score]})',
+            $sent[0] ?? '',
+        );
+        self::assertStringNotContainsString('update_people_by_pk', $sent[0] ?? '');
     }
 
     public function testDeleteSucceedsOnACleanResponse(): void

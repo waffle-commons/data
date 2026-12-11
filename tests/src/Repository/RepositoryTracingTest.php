@@ -27,6 +27,7 @@ use Waffle\Commons\Data\Repository\JsonFileRepository;
 use Waffle\Commons\Data\Repository\KeyValueRepository;
 use Waffle\Commons\Data\Repository\MongoRepository;
 use Waffle\Commons\Data\Repository\SQLRepository;
+use Waffle\Commons\Data\Repository\SQLStatementExecutor;
 use WaffleTests\Commons\Data\AbstractTestCase;
 use WaffleTests\Commons\Data\Fixture\FakeCqlSession;
 use WaffleTests\Commons\Data\Fixture\FakeFirestoreClient;
@@ -55,6 +56,7 @@ use function unlink;
  * before re-throwing.
  */
 #[CoversClass(SQLRepository::class)]
+#[CoversClass(SQLStatementExecutor::class)]
 #[CoversClass(MongoRepository::class)]
 #[CoversClass(KeyValueRepository::class)]
 #[CoversClass(CassandraRepository::class)]

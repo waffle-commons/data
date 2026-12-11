@@ -77,9 +77,8 @@ final class RowNormaliser
     }
 
     /**
-     * Normalise a batch of raw rows.
-     *
-     * @param array<array-key, mixed> $rows
+     * Normalise a batch of raw rows. The batch is untrusted backend data: each
+     * entry is checked to be a row, and each row's values to be scalar or null.
      *
      * @return list<array<string, int|float|string|bool|null>>
      *
@@ -101,9 +100,7 @@ final class RowNormaliser
     }
 
     /**
-     * Normalise a single raw row.
-     *
-     * @param array<array-key, mixed> $row
+     * Normalise a single raw row of untrusted backend data.
      *
      * @return array<string, int|float|string|bool|null>
      *

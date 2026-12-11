@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Waffle\Commons\Data\Compiler;
 
 use InvalidArgumentException;
+use Waffle\Commons\Contracts\Data\Enum\Operator;
 use Waffle\Commons\Contracts\Data\Query\ComparisonInterface;
 use Waffle\Commons\Contracts\Data\Query\QueryInterface;
 
@@ -29,8 +30,9 @@ final class SQLCompiler
     ) {}
 
     /**
-     * @throws InvalidArgumentException When the query has no source table or a
-     *                                  set predicate carries no values.
+     * @throws InvalidArgumentException When the query has no source table, a set
+     *                                  predicate carries no values, or an identifier
+     *                                  fails the dialect's allow-list.
      */
     public function compile(QueryInterface $query): CompiledQuery
     {
@@ -48,6 +50,7 @@ final class SQLCompiler
         return new CompiledQuery($sql, $parameters);
     }
 
+    /** @throws InvalidArgumentException When a field is not a valid identifier (the dialect's allow-list). */
     private function projection(QueryInterface $query): string
     {
         if ($query->fields === []) {
@@ -110,12 +113,18 @@ final class SQLCompiler
     /**
      * @return array{string, list<int|float|string|bool|null>}
      *
-     * @throws InvalidArgumentException When a set predicate carries no values.
+     * @throws InvalidArgumentException When a set predicate carries no values, or a null operand comes with an
+     *                                  operator other than = and <>.
      */
     private function predicate(ComparisonInterface $comparison): array
     {
         $column = $this->dialect->quoteIdentifier($comparison->field);
         $operator = $comparison->operator;
+
+        // A null operand tests for null (D-094): `= ?` bound to null would match no row.
+        if (NullOperand::isNullTest($comparison)) {
+            return [$column . ($operator === Operator::Equal ? ' IS NULL' : ' IS NOT NULL'), []];
+        }
 
         if ($operator->isSetOperator()) {
             if ($comparison->values === []) {

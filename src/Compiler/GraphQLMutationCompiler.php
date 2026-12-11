@@ -6,6 +6,8 @@ namespace Waffle\Commons\Data\Compiler;
 
 use InvalidArgumentException;
 
+use function array_keys;
+use function implode;
 use function is_int;
 use function preg_match;
 use function sprintf;
@@ -18,6 +20,7 @@ use function sprintf;
  *
  *  - insert → `insert_{target}_one(object: $object)`
  *  - update → `update_{target}_by_pk(pk_columns: $pk, _set: $set)`
+ *  - upsert → `insert_{target}_one(object: $object, on_conflict: {constraint: {target}_pkey, update_columns: […]})`
  *  - delete → `delete_{target}_by_pk({idField}: $id)`
  *
  * Every value travels as a declared variable (never inlined). The pk scalar type
@@ -66,6 +69,44 @@ final class GraphQLMutationCompiler
         );
 
         return new CompiledGraphQLMutation($query, ['pk' => [$idField => $id], 'set' => $row]);
+    }
+
+    /**
+     * Inserts the row, or updates the record that holds its identity, so a save with an identity persists whether
+     * or not a record with it exists (D-095). The conflict target is the primary-key constraint under its default
+     * name, `{target}_pkey`: a target whose key constraint is named otherwise fails at the server, and the save
+     * throws instead of returning. The identity is never among the updated columns, and every updated column is
+     * checked as a GraphQL name, since the list is written into the document.
+     *
+     * @param array<string, int|float|string|bool|null> $row
+     *
+     * @throws InvalidArgumentException When the target, the identity field or a column is not a valid GraphQL name.
+     */
+    public function compileUpsert(string $target, string $idField, int|string $id, array $row): CompiledGraphQLMutation
+    {
+        $this->assertName($target, 'target');
+        $this->assertName($idField, 'identity field');
+
+        $object = [$idField => $id] + $row;
+        $columns = [];
+        foreach (array_keys($object) as $column) {
+            if ($column === $idField) {
+                continue;
+            }
+
+            $this->assertName($column, 'column');
+            $columns[] = $column;
+        }
+
+        $query = sprintf(
+            'mutation Upsert($object: %1$s_insert_input!) { insert_%1$s_one(object: $object, '
+            . 'on_conflict: {constraint: %1$s_pkey, update_columns: [%3$s]}) { %2$s } }',
+            $target,
+            $idField,
+            implode(', ', $columns),
+        );
+
+        return new CompiledGraphQLMutation($query, ['object' => $object]);
     }
 
     /**

@@ -5,10 +5,8 @@ declare(strict_types=1);
 namespace Waffle\Commons\Data\Connection;
 
 use Closure;
-use Waffle\Commons\Contracts\Data\Connection\ConnectionKind;
+use Throwable;
 use Waffle\Commons\Contracts\Data\Connection\RedisConnectionInterface;
-
-use function spl_object_id;
 
 /**
  * Request-scoped lease wrapping a pooled Redis client handle.
@@ -35,21 +33,17 @@ final readonly class RedisConnection implements RedisConnectionInterface
         return $this->client;
     }
 
-    #[\Override]
-    public function kind(): ConnectionKind
-    {
-        return ConnectionKind::Redis;
-    }
-
-    #[\Override]
-    public function id(): int
-    {
-        return spl_object_id($this->client);
-    }
-
+    /**
+     * Only `true` from the probe proves the client alive; a throwing probe
+     * (phpredis throws from `PING` on a dropped socket) reads as dead.
+     */
     #[\Override]
     public function isAlive(): bool
     {
-        return ($this->healthCheck)($this->client);
+        try {
+            return ($this->healthCheck)($this->client) === true;
+        } catch (Throwable) {
+            return false;
+        }
     }
 }

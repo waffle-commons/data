@@ -14,11 +14,13 @@ use Waffle\Commons\Data\Compiler\SQLDialect;
 use Waffle\Commons\Data\Compiler\SQLWriteCompiler;
 use Waffle\Commons\Data\Connection\PDOConnectionPool;
 use Waffle\Commons\Data\Repository\SQLRepository;
+use Waffle\Commons\Data\Repository\SQLStatementExecutor;
 use WaffleTests\Commons\Data\AbstractTestCase;
 use WaffleTests\Commons\Data\Fixture\PersonMapper;
 use WaffleTests\Commons\Data\Fixture\PersonRow;
 
 #[CoversClass(SQLRepository::class)]
+#[CoversClass(SQLStatementExecutor::class)]
 #[AllowMockObjectsWithoutExpectations]
 final class SqlCrudTest extends AbstractTestCase
 {
@@ -60,6 +62,19 @@ final class SqlCrudTest extends AbstractTestCase
         self::assertInstanceOf(PersonRow::class, $found);
         self::assertSame('alice-renamed', $found->name);
         self::assertSame(1.0, $found->score);
+    }
+
+    public function testSaveInsertsARecordWithAClientGeneratedIdentity(): void
+    {
+        // D-095: an identity no record holds yet is inserted; a plain UPDATE wrote nothing and save() returned.
+        $repository = $this->repository();
+
+        $repository->save(new PersonRow(42, 'zoe', 7.5));
+
+        $found = $repository->findById(42);
+        self::assertInstanceOf(PersonRow::class, $found);
+        self::assertSame('zoe', $found->name);
+        self::assertSame(7.5, $found->score);
     }
 
     public function testSaveInsertsANewRow(): void

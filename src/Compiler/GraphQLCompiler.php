@@ -55,6 +55,17 @@ final class GraphQLCompiler
         $conditions = [];
         $index = 0;
         foreach ($query->criteria as $comparison) {
+            if (NullOperand::isNullTest($comparison)) {
+                // A null operand tests for null (D-094): `_is_null`, with no variable to bind.
+                $conditions[] = sprintf(
+                    '%s: {_is_null: %s}',
+                    $this->name($comparison->field),
+                    $comparison->operator === Operator::Equal ? 'true' : 'false',
+                );
+
+                continue;
+            }
+
             $name = 'v' . $index;
             ++$index;
 
@@ -118,13 +129,10 @@ final class GraphQLCompiler
 
     private function variableType(ComparisonInterface $comparison): string
     {
-        if ($comparison->operator->isSetOperator()) {
-            return '[' . $this->scalarType($comparison->values[0] ?? null) . '!]';
-        }
+        // A null operand never reaches a variable: it compiles to `_is_null` (D-094).
+        $type = $this->scalarType($comparison->values[0] ?? null) . '!';
 
-        $value = $comparison->values[0] ?? null;
-
-        return $this->scalarType($value) . ($value === null ? '' : '!');
+        return $comparison->operator->isSetOperator() ? '[' . $type . ']' : $type;
     }
 
     private function scalarType(int|float|string|bool|null $value): string

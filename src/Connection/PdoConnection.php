@@ -5,11 +5,8 @@ declare(strict_types=1);
 namespace Waffle\Commons\Data\Connection;
 
 use PDO;
-use PDOException;
-use Waffle\Commons\Contracts\Data\Connection\ConnectionKind;
+use Throwable;
 use Waffle\Commons\Contracts\Data\Connection\PdoConnectionInterface;
-
-use function spl_object_id;
 
 /**
  * Request-scoped lease wrapping a pooled {@see PDO} handle.
@@ -18,9 +15,8 @@ use function spl_object_id;
  * so the backend-neutral pool contract can stay free of any `PDO` type while
  * relational repositories still get fully typed access via {@see self::pdo()}.
  *
- * The wrapper is a thin, immutable view over the underlying handle: its identity
- * ({@see self::id()}) is the underlying PDO's `spl_object_id`, so two leases of the
- * same physical connection compare equal and the pool can never double-pool it.
+ * The wrapper is a thin, immutable view over the underlying handle. It carries no identity of
+ * its own: the pool tracks the handle itself (D-085, D-086).
  */
 final readonly class PdoConnection implements PdoConnectionInterface
 {
@@ -40,18 +36,6 @@ final readonly class PdoConnection implements PdoConnectionInterface
     }
 
     #[\Override]
-    public function kind(): ConnectionKind
-    {
-        return ConnectionKind::Pdo;
-    }
-
-    #[\Override]
-    public function id(): int
-    {
-        return spl_object_id($this->pdo);
-    }
-
-    #[\Override]
     public function isAlive(): bool
     {
         try {
@@ -62,7 +46,8 @@ final readonly class PdoConnection implements PdoConnectionInterface
             }
 
             return true;
-        } catch (PDOException) {
+        } catch (Throwable) {
+            // The probe never throws (D-084): any failure, a driver error or a closed handle, reads as dead.
             return false;
         }
     }

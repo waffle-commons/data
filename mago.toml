@@ -31,6 +31,7 @@ permit = [
     "IgorPhp\\IgorBundle\\Attribute\\**",
     "Waffle\\Commons\\Data\\**",
     "Waffle\\Commons\\Contracts\\**",
+    "Waffle\\Commons\\Utils\\**",
     # PHP's MongoDB driver extension lives in a namespaced (non-global) root;
     # it is a backend driver dependency exactly like the global PDO/Redis
     # classes, scoped to the Driver\Mongo adapter.

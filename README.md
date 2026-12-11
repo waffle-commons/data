@@ -54,7 +54,7 @@ Requires PHP 8.5+ and `ext-pdo`. Depends only on `waffle-commons/contracts` (plu
 | `Waffle\Commons\Data\Health\ConnectionPoolHealthCheck` | `HealthCheckInterface` for a connection pool, for `/readyz` (*Beta-7*, OPS-01). |
 | `Waffle\Commons\Data\Warmup\QueryWarmer` | `DataWarmerInterface` — pre-compiles named SQR trees into an atomic `<?php return […]` artifact primed into OPcache (`bin/waffle data:warmup`, Beta-3). |
 | `Waffle\Commons\Data\Exception\DatabaseException` | `DatabaseExceptionInterface` — wraps any backend failure, lifts the ANSI `SQLSTATE` from a `PDOException`. |
-| `Waffle\Commons\Data\Exception\ValidationException` | `ValidationExceptionInterface` — a field-aware hydration/validation failure (surfaces as RFC 7807 `422`). |
+| `Waffle\Commons\Data\Exception\ValidationException` | `ValidationExceptionInterface` — a field-aware hydration/validation failure, code `422` (surfaces as RFC 7807 `422`). Catch the interface, never this class. |
 
 ## 🚀 Quick start
 

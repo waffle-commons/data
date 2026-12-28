@@ -48,9 +48,11 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - The repositories read the first hydrated entity with `array_first()` (PHP 8.5) instead of `[0] ?? null`; no change of behaviour (M-data-06).
 - `mixed` is gone from every docblock type in `src/` (the Firestore REST envelope is typed as a shape, the untrusted inputs of `RowNormaliser` and the GraphQL error reader keep the native `array`), and a test keeps it out (M-data-05).
 - Depends on `waffle-commons/utils` (allowed by the perimeter): the warmup artifact and the JSON store are written through its `AtomicFile` (an unpredictable temporary name, removed on failure).
+- **Breaking:** requires PHP `^8.5.14` (was `^8.5`), the security release of December 2026.
 - CI: TruffleHog v3.100.1 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.21.4, igor-php `^0.11.0` and mago `^1.61`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.
 - `composer igor` runs `scripts/igor-pinned.sh`: igor-php 0.11.0, the release pinned there, kept in `vendor/` after its first download.
+- `composer mago` runs `scripts/mago-pinned.sh`: Mago 1.61.0, the release pinned there, checked against its SHA-256 before it runs, kept in `vendor/` after its first download.
 - `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.
 - `PdoConnection` and `RedisConnection` drop `kind()` and `id()`, removed from the contracts: the pool tracks the handle itself (D-085, D-086).
 - `PdoConnection::isAlive()` catches any `Throwable`: the probe never throws, as the contract states (D-084).

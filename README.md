@@ -28,7 +28,7 @@ The data & persistence layer for the Waffle Framework (RFC-022). Built for Frank
 composer require waffle-commons/data
 ```
 
-Requires PHP 8.5+ and `ext-pdo`. Depends only on `waffle-commons/contracts` (plus PSR + PHP core).
+Requires PHP 8.5.14+ and `ext-pdo`. Depends only on `waffle-commons/contracts` (plus PSR + PHP core).
 
 ## 🧱 Surface
 
@@ -135,7 +135,7 @@ A script that holds only comments is refused, never logged, and `rollback()` rea
 
 ## 🧭 Architectural boundary (`mago guard`)
 
-Production code under `Waffle\Commons\Data` may depend **only** on `Waffle\Commons\Data\**`, `Waffle\Commons\Contracts\**`, `Psr\**`, and `@global` + `Psl\**`. A forbidden `use` fails the build, not a reviewer — enforced by `vendor/bin/mago guard` (bundled into `composer mago`, zero baselines). Interfaces must be named `*Interface`, `Exception\**` classes must end in `*Exception`, and any `Enum\**` namespace may hold only `enum` declarations.
+Production code under `Waffle\Commons\Data` may depend **only** on `Waffle\Commons\Data\**`, `Waffle\Commons\Contracts\**`, `Psr\**`, and `@global` + `Psl\**`. A forbidden `use` fails the build, not a reviewer — enforced by `composer guard` (bundled into `composer mago`, zero baselines). Interfaces must be named `*Interface`, `Exception\**` classes must end in `*Exception`, and any `Enum\**` namespace may hold only `enum` declarations.
 
 Contract-first, component-agnostic by construction: the data layer composes with the rest of the framework through `waffle-commons/contracts`, never directly through another component.
 

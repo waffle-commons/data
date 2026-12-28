@@ -22,6 +22,11 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - `MongoDriverSession` sends a server time limit (`maxTimeMS`) with every find: the new optional `maxTimeMs` constructor argument, 30 000 ms by default, 0 for none.
 
 ### Fixed
+- `RedisCircuitStateStorage` also opens a circuit on a run of failures: ten in a row within the window's length,
+  or the policy's minimum of calls when it is higher. The failure rate alone counts the healthy calls of before
+  an outage, so a busy application whose upstream died kept every worker waiting for it until half of the
+  window's calls had failed, and answered nothing else meanwhile. Found by the rehearsal of the beta8 soak's
+  upstream fault (STAB-01).
 - `PDOConnectionPool` no longer dispenses a connection still inside a transaction. When the database drops a
   connection mid-transaction, the rollback fails and the connection stays inside its transaction; with a ping
   freshness window ([CARRY-01]) it was dispensed again without the probe, and each request that leased it inside

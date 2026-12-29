@@ -172,19 +172,42 @@ final class SQLRepository implements WritableRepositoryInterface
 
         try {
             $mapper = $this->requireMapper();
-            $id = $mapper->identify($entity);
-            $row = $mapper->toRow($entity);
-
-            $compiled = $id === null
-                ? $this->writeCompiler->compileInsert($mapper->target(), $row)
-                : $this->writeCompiler->compileUpsert($mapper->target(), $row, $mapper->identityField(), $id);
-
-            $this->executor->writeOn($this->pool, $compiled);
+            $this->persist(
+                $mapper->target(),
+                $mapper->toRow($entity),
+                $mapper->identityField(),
+                $mapper->identify($entity),
+            );
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
             $span->end();
         }
+    }
+
+    /**
+     * A row without an identity is inserted. With one, the dialect's upsert carries it, or the statements a dialect
+     * without an upsert limited to the identity needs (MySQL, MariaDB).
+     *
+     * @param array<string, int|float|string|bool|null> $row
+     *
+     * @throws InvalidArgumentException When the row cannot be compiled.
+     * @throws \Waffle\Commons\Contracts\Data\Exception\DatabaseExceptionInterface When the backend write fails.
+     */
+    private function persist(string $table, array $row, string $identity, int|string|null $id): void
+    {
+        $compiled = match (true) {
+            $id === null => $this->writeCompiler->compileInsert($table, $row),
+            $this->writeCompiler->upsertsByIdentity() => $this->writeCompiler->compileUpsert(
+                $table,
+                $row,
+                $identity,
+                $id,
+            ),
+            default => $this->writeCompiler->compileSave($table, $row, $identity, $id),
+        };
+
+        $this->executor->writeOn($this->pool, $compiled);
     }
 
     /**

@@ -17,11 +17,15 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-A10-03 (LOW, data).
 - S-A03-04 (LOW, data).
 - Second audit, S-A03-01 (MEDIUM, skeleton).
+- Third audit, S-B1-01 (HIGH, data): introduced during beta8, in no release.
 
 ### Added
 - `MongoDriverSession` sends a server time limit (`maxTimeMS`) with every find: the new optional `maxTimeMs` constructor argument, 30 000 ms by default, 0 for none.
 
 ### Fixed
+- `SQLRepository` checks what `execute()` answers. On a connection in silent error mode, a statement the server refused
+  made `save()` and `delete()` return as if they had written, and a query look empty; both now throw a
+  `DatabaseException`.
 - `RedisCircuitStateStorage` also opens a circuit on a run of failures: ten in a row within the window's length,
   or the policy's minimum of calls when it is higher. The failure rate alone counts the healthy calls of before
   an outage, so a busy application whose upstream died kept every worker waiting for it until half of the
@@ -58,7 +62,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - `PdoConnection::isAlive()` catches any `Throwable`: the probe never throws, as the contract states (D-084).
 - `MigrationRunner` reports a migrations path configured with a value that is not a string as a `DatabaseException`, the failure its contract declares, with the configuration error as its previous exception.
 - A null operand means IS NULL with `Criteria::eq()` and IS NOT NULL with `Criteria::neq()` on every backend, as `ComparisonInterface` now states. The SQL compiler emits `IS NULL` and `IS NOT NULL`: `= ?` bound to null matched no row. The GraphQL compiler emits `_is_null`, and MongoDB, Firestore and the in-memory evaluator test for null natively. A null operand with any other operator, a set (`IN`, `NOT IN`) included, throws `InvalidArgumentException`; the in-memory evaluator checks before any row. The Cassandra compiler, whose CQL has no null test, rejects any null operand (D-094).
-- `save()` with an identity persists whether or not a record with it exists (D-095). `SQLRepository` compiles the upsert of its dialect (`SQLWriteCompiler::compileUpsert()`): `ON DUPLICATE KEY UPDATE` on MySQL and MariaDB, `ON CONFLICT … DO UPDATE` on PostgreSQL and SQLite (3.24 or later), `MERGE` on SQL Server (`WITH (HOLDLOCK)`) and Oracle. `GraphQLRepository` inserts with `on_conflict` on the primary-key constraint under its default name, `{target}_pkey` (`GraphQLMutationCompiler::compileUpsert()`). Both ran a plain update before, which stored nothing for an identity no record held yet.
+- `save()` with an identity persists whether or not a record with it exists (D-095). `SQLRepository` compiles the upsert of its dialect (`SQLWriteCompiler::compileUpsert()`): `ON CONFLICT … DO UPDATE` on PostgreSQL and SQLite (3.24 or later), `MERGE` on SQL Server (`WITH (HOLDLOCK)`) and Oracle. MySQL and MariaDB have no upsert limited to the identity (`ON DUPLICATE KEY UPDATE` fires on any unique index), so `compileUpsert()` refuses them, `SQLWriteCompiler::upsertsByIdentity()` tells, and the save runs two to four statements in one transaction. On every engine, a row that takes a unique value another record holds makes `save()` throw, and that record keeps every value. The row must hold each column the table requires, also when the record exists. `GraphQLRepository` inserts with `on_conflict` on the primary-key constraint under its default name, `{target}_pkey` (`GraphQLMutationCompiler::compileUpsert()`). Both ran a plain update before, which stored nothing for an identity no record held yet.
 
 ## [0.1.0-beta7] — 2026-11
 

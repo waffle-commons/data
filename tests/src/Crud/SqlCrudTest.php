@@ -130,6 +130,7 @@ final class SqlCrudTest extends AbstractTestCase
             ->method('prepare')
             ->with(self::stringContains('INSERT INTO'))
             ->willReturn($statement);
+        $statement->method('execute')->willReturn(true);
 
         $repository = new SQLRepository(
             $pool,
@@ -148,6 +149,7 @@ final class SqlCrudTest extends AbstractTestCase
         $pdo->expects(self::once())->method('beginTransaction')->willReturn(true);
         $pdo->expects(self::once())->method('commit')->willReturn(true);
         $pdo->expects(self::once())->method('prepare')->with(self::stringContains('UPDATE'))->willReturn($statement);
+        $statement->method('execute')->willReturn(true);
 
         $repository = new SQLRepository(
             $pool,

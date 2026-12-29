@@ -10,6 +10,7 @@ use PDOException;
 use PDOStatement;
 use Waffle\Commons\Contracts\Data\Connection\RelationalConnectionPoolInterface;
 use Waffle\Commons\Data\Compiler\CompiledQuery;
+use Waffle\Commons\Data\Compiler\CompiledSave;
 use Waffle\Commons\Data\Compiler\CompiledWrite;
 use Waffle\Commons\Data\Exception\DatabaseException;
 use Waffle\Commons\Data\Hydrator\RowNormaliser;
@@ -65,7 +66,9 @@ final readonly class SQLStatementExecutor
             }
 
             $this->bind($statement, $compiled->parameters);
-            $statement->execute();
+            if (!$statement->execute()) {
+                throw new DatabaseException('Failed to execute the compiled query.');
+            }
 
             return $statement;
         } catch (PDOException $error) {
@@ -132,10 +135,10 @@ final readonly class SQLStatementExecutor
      * unless an outer one is open, DBAL-01), always returning the connection.
      *
      * @throws \Waffle\Commons\Contracts\Data\Exception\DatabaseExceptionInterface
-     *         When the pool cannot dispense a connection, or the statement
+     *         When the pool cannot dispense a connection, or a statement
      *         cannot be prepared or executed.
      */
-    public function writeOn(RelationalConnectionPoolInterface $pool, CompiledWrite $compiled): void
+    public function writeOn(RelationalConnectionPoolInterface $pool, CompiledWrite|CompiledSave $compiled): void
     {
         $lease = $pool->acquire();
 
@@ -147,7 +150,8 @@ final readonly class SQLStatementExecutor
     }
 
     /**
-     * Run a compiled mutation inside a transaction, rolling back on failure.
+     * Run a compiled mutation, or the statements of a save by identity, inside a
+     * transaction, rolling back on failure.
      *
      * DBAL-01: when an outer transaction is already open (the failsafe
      * TransactionIsolationMiddleware pinned this connection and began one), the
@@ -155,9 +159,9 @@ final readonly class SQLStatementExecutor
      * owns the commit/rollback, so this write is rolled back with the request on
      * failure.
      *
-     * @throws DatabaseException When the statement cannot be prepared or executed.
+     * @throws DatabaseException When a statement cannot be prepared or executed.
      */
-    public function write(PDO $connection, CompiledWrite $compiled): void
+    public function write(PDO $connection, CompiledWrite|CompiledSave $compiled): void
     {
         $ownsTransaction = !$connection->inTransaction();
 
@@ -166,13 +170,9 @@ final readonly class SQLStatementExecutor
                 $connection->beginTransaction();
             }
 
-            $statement = $connection->prepare($compiled->sql);
-            if ($statement === false) {
-                throw new DatabaseException('Failed to prepare the compiled write.');
-            }
-
-            $this->bind($statement, $compiled->parameters);
-            $statement->execute();
+            $compiled instanceof CompiledSave
+                ? $this->save($connection, $compiled)
+                : $this->run($connection, $compiled);
 
             if ($ownsTransaction) {
                 $connection->commit();
@@ -186,6 +186,62 @@ final readonly class SQLStatementExecutor
 
             throw $error;
         }
+    }
+
+    /**
+     * Save a row under its identity where the engine has no upsert limited to it (MySQL, MariaDB). The row is
+     * inserted, or the record that stands in the way is locked and left as it is; the update then reaches the record
+     * of the identity and no other. When there is none, the record in the way is another one, which holds a unique
+     * value of the row, and the plain insert fails with the server's own error.
+     *
+     * Looking the identity up first would be the obvious way, and fails under load inside an open transaction: a
+     * locking read of a missing record blocks the inserts around it, so two creations wait for each other; and after
+     * a plain read, MariaDB 11.6.2 and later refuse to write a record another transaction has changed since.
+     *
+     * @throws PDOException      When a write cannot be executed.
+     * @throws DatabaseException When the look-up fails, or a connection in silent mode refuses a write.
+     */
+    private function save(PDO $connection, CompiledSave $save): void
+    {
+        $this->run($connection, $save->reserve);
+
+        // No changed row can also mean the same values again, as right after the insert: the record's presence settles it.
+        if ($this->run($connection, $save->update) > 0 || $this->matches($connection, $save->lookUp)) {
+            return;
+        }
+
+        $this->run($connection, $save->insert);
+    }
+
+    /**
+     * Prepare, bind and execute one mutation, and return the number of rows the driver says it changed.
+     *
+     * @throws PDOException      When the statement cannot be executed.
+     * @throws DatabaseException When a connection in silent mode cannot prepare or execute it.
+     */
+    private function run(PDO $connection, CompiledWrite $compiled): int
+    {
+        $statement = $connection->prepare($compiled->sql);
+        if ($statement === false) {
+            throw new DatabaseException('Failed to prepare the compiled write.');
+        }
+
+        $this->bind($statement, $compiled->parameters);
+        if (!$statement->execute()) {
+            throw new DatabaseException('Failed to execute the compiled write.');
+        }
+
+        return $statement->rowCount();
+    }
+
+    /**
+     * Whether a look-up finds a record.
+     *
+     * @throws DatabaseException When the statement cannot be prepared or executed.
+     */
+    private function matches(PDO $connection, CompiledQuery $lookUp): bool
+    {
+        return $this->fetchAll($connection, $lookUp) !== [];
     }
 
     /**

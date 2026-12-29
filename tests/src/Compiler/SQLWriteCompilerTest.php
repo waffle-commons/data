@@ -7,6 +7,7 @@ namespace WaffleTests\Commons\Data\Compiler;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Waffle\Commons\Data\Compiler\CompiledSave;
 use Waffle\Commons\Data\Compiler\CompiledWrite;
 use Waffle\Commons\Data\Compiler\SQLDialect;
 use Waffle\Commons\Data\Compiler\SQLWriteCompiler;
@@ -14,6 +15,7 @@ use WaffleTests\Commons\Data\AbstractTestCase;
 
 #[CoversClass(SQLWriteCompiler::class)]
 #[CoversClass(CompiledWrite::class)]
+#[CoversClass(CompiledSave::class)]
 final class SQLWriteCompilerTest extends AbstractTestCase
 {
     private function compiler(): SQLWriteCompiler
@@ -56,15 +58,10 @@ final class SQLWriteCompilerTest extends AbstractTestCase
      */
     public static function upsertProvider(): iterable
     {
-        $onDuplicateKey =
-            'INSERT INTO `people` (`id`, `name`, `score`) VALUES (?, ?, ?) '
-            . 'ON DUPLICATE KEY UPDATE `name` = ?, `score` = ?';
         $onConflict =
             'INSERT INTO "people" ("id", "name", "score") VALUES (?, ?, ?) '
             . 'ON CONFLICT ("id") DO UPDATE SET "name" = excluded."name", "score" = excluded."score"';
 
-        yield 'MySQL' => [SQLDialect::MySQL, $onDuplicateKey, [7, 'ada', 9.5, 'ada', 9.5]];
-        yield 'MariaDB' => [SQLDialect::MariaDB, $onDuplicateKey, [7, 'ada', 9.5, 'ada', 9.5]];
         yield 'PostgreSQL' => [SQLDialect::PostgreSQL, $onConflict, [7, 'ada', 9.5]];
         yield 'SQLite' => [SQLDialect::SQLite, $onConflict, [7, 'ada', 9.5]];
         yield 'MSSQL' => [
@@ -93,10 +90,58 @@ final class SQLWriteCompilerTest extends AbstractTestCase
         array $parameters,
     ): void {
         // D-095: an identity no record holds yet is inserted; a plain UPDATE wrote nothing.
-        $compiled = new SQLWriteCompiler($dialect)->compileUpsert('people', ['name' => 'ada', 'score' => 9.5], 'id', 7);
+        $compiler = new SQLWriteCompiler($dialect);
+        $compiled = $compiler->compileUpsert('people', ['name' => 'ada', 'score' => 9.5], 'id', 7);
 
+        self::assertTrue($compiler->upsertsByIdentity());
         self::assertSame($sql, $compiled->sql);
         self::assertSame($parameters, $compiled->parameters);
+    }
+
+    /**
+     * @return iterable<string, array{SQLDialect}>
+     */
+    public static function dialectsWithoutAnUpsertByIdentity(): iterable
+    {
+        yield 'MySQL' => [SQLDialect::MySQL];
+        yield 'MariaDB' => [SQLDialect::MariaDB];
+    }
+
+    #[DataProvider('dialectsWithoutAnUpsertByIdentity')]
+    public function testADialectWhoseUpsertFiresOnAnyUniqueKeyIsRefused(SQLDialect $dialect): void
+    {
+        // ON DUPLICATE KEY UPDATE would rewrite the record that holds a taken e-mail.
+        $compiler = new SQLWriteCompiler($dialect);
+        self::assertFalse($compiler->upsertsByIdentity());
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('no upsert limited to the identity');
+        $compiler->compileUpsert('people', ['name' => 'ada'], 'id', 7);
+    }
+
+    #[DataProvider('dialectsWithoutAnUpsertByIdentity')]
+    public function testCompileSaveNeverUpdatesARecordButTheIdentitys(SQLDialect $dialect): void
+    {
+        $save = new SQLWriteCompiler($dialect)->compileSave('people', ['id' => 1, 'name' => 'ada'], 'id', 7);
+
+        self::assertSame(
+            'INSERT INTO `people` (`id`, `name`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `id` = `id`',
+            $save->reserve->sql,
+        );
+        self::assertSame([7, 'ada'], $save->reserve->parameters);
+        self::assertSame('UPDATE `people` SET `name` = ? WHERE `id` = ?', $save->update->sql);
+        self::assertSame(['ada', 7], $save->update->parameters);
+        self::assertSame('SELECT 1 FROM `people` WHERE `id` = ? FOR UPDATE', $save->lookUp->sql);
+        self::assertSame([7], $save->lookUp->parameters);
+        self::assertSame('INSERT INTO `people` (`id`, `name`) VALUES (?, ?)', $save->insert->sql);
+        self::assertSame([7, 'ada'], $save->insert->parameters);
+    }
+
+    public function testCompileSaveRejectsARowWithNoNonIdentityColumn(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new SQLWriteCompiler(SQLDialect::MySQL)->compileSave('people', ['id' => 1], 'id', 1);
     }
 
     public function testUpsertTakesTheIdentityItIsGivenOverTheRowsOwn(): void

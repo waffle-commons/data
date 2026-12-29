@@ -81,32 +81,79 @@ final class SQLWriteCompiler
     }
 
     /**
+     * Whether the dialect has an upsert limited to the identity, the one {@see self::compileUpsert()} builds.
+     *
+     * MySQL and MariaDB have none. `INSERT … ON DUPLICATE KEY UPDATE` fires on any unique index and cannot name one:
+     * a new record whose e-mail is taken would rewrite the record that holds it. A save by identity is compiled
+     * with {@see self::compileSave()} there.
+     */
+    public function upsertsByIdentity(): bool
+    {
+        return match ($this->dialect) {
+            SQLDialect::MySQL, SQLDialect::MariaDB => false,
+            SQLDialect::PostgreSQL, SQLDialect::SQLite, SQLDialect::MSSQL, SQLDialect::Oracle => true,
+        };
+    }
+
+    /**
      * Builds the upsert of the dialect: the row is inserted, or the record that holds its identity is updated, so a
      * save with an identity persists whether or not a record with it exists (D-095). The identity column is never
-     * part of the update, so a primary key is never rewritten.
+     * part of the update, so a primary key is never rewritten, and a row that takes another record's value in a
+     * unique column fails instead of touching that record.
      *
-     *  - MySQL, MariaDB: `INSERT … ON DUPLICATE KEY UPDATE`, each updated value bound again;
      *  - PostgreSQL, SQLite: `INSERT … ON CONFLICT ({idField}) DO UPDATE SET … = excluded.…`;
      *  - SQL Server: `MERGE … WITH (HOLDLOCK)`, so two concurrent upserts cannot both insert;
      *  - Oracle: `MERGE … USING (SELECT … FROM DUAL)`.
      *
      * @param array<string, int|float|string|bool|null> $row
      *
-     * @throws InvalidArgumentException When the row has no column besides the identity, or an identifier is malformed.
+     * @throws InvalidArgumentException When the row has no column besides the identity, an identifier is malformed, or
+     *                                  the dialect has no such upsert ({@see self::upsertsByIdentity()}).
      */
     public function compileUpsert(string $table, array $row, string $idField, int|string $id): CompiledWrite
     {
-        $values = [$idField => $id] + $row;
-        if (count($values) < 2) {
-            throw new InvalidArgumentException('Cannot UPSERT without at least one non-identity column.');
-        }
+        $values = $this->identifiedRow($row, $idField, $id);
 
         return match ($this->dialect) {
-            SQLDialect::MySQL, SQLDialect::MariaDB => $this->upsertOnDuplicateKey($table, $values, $idField),
+            SQLDialect::MySQL, SQLDialect::MariaDB => throw new InvalidArgumentException(
+                'MySQL and MariaDB have no upsert limited to the identity: ON DUPLICATE KEY UPDATE fires on any '
+                . 'unique index and could rewrite another record. SQLRepository::save() runs the statements that are safe there.',
+            ),
             SQLDialect::PostgreSQL, SQLDialect::SQLite => $this->upsertOnConflict($table, $values, $idField),
             SQLDialect::MSSQL => $this->mergeWithHoldLock($table, $values, $idField),
             SQLDialect::Oracle => $this->mergeFromDual($table, $values, $idField),
         };
+    }
+
+    /**
+     * Compiles a save by identity for a dialect without an upsert limited to it. The first statement is the one use of
+     * `ON DUPLICATE KEY UPDATE` that is safe on any unique index: it sets the identity to itself, so the record that
+     * stands in the way is locked and keeps every value.
+     *
+     * @internal For the statement executor of {@see \Waffle\Commons\Data\Repository\SQLRepository}.
+     *
+     * @param array<string, int|float|string|bool|null> $row
+     *
+     * @throws InvalidArgumentException When the row has no column besides the identity, or an identifier is malformed.
+     */
+    public function compileSave(string $table, array $row, string $idField, int|string $id): CompiledSave
+    {
+        $values = $this->identifiedRow($row, $idField, $id);
+        $insert = $this->compileInsert($table, $values);
+        $identity = $this->dialect->quoteIdentifier($idField);
+
+        return new CompiledSave(
+            reserve: new CompiledWrite(
+                sprintf('%s ON DUPLICATE KEY UPDATE %s = %s', $insert->sql, $identity, $identity),
+                $insert->parameters,
+            ),
+            update: $this->compileUpdate($table, $values, $idField, $id),
+            lookUp: new CompiledQuery(
+                sprintf('SELECT 1 FROM %s WHERE %s = ? FOR UPDATE', $this->dialect->quoteIdentifier($table), $identity),
+                [$id],
+            ),
+            insert: $insert,
+        );
     }
 
     /** @throws InvalidArgumentException When the table or id-field identifier is malformed. */
@@ -122,6 +169,25 @@ final class SQLWriteCompiler
     }
 
     /**
+     * The identity first, then the row, whose own value for the identity column gives way.
+     *
+     * @param array<string, int|float|string|bool|null> $row
+     *
+     * @return non-empty-array<string, int|float|string|bool|null>
+     *
+     * @throws InvalidArgumentException When the row has no column besides the identity.
+     */
+    private function identifiedRow(array $row, string $idField, int|string $id): array
+    {
+        $values = [$idField => $id] + $row;
+        if (count($values) < 2) {
+            throw new InvalidArgumentException('Cannot UPSERT without at least one non-identity column.');
+        }
+
+        return $values;
+    }
+
+    /**
      * @param array<string, int|float|string|bool|null> $values
      *
      * @throws InvalidArgumentException When an identifier is malformed.
@@ -133,33 +199,6 @@ final class SQLWriteCompiler
             $this->dialect->quoteIdentifier($table),
             implode(', ', array_map($this->dialect->quoteIdentifier(...), array_keys($values))),
             implode(', ', array_fill(0, count($values), '?')),
-        );
-    }
-
-    /**
-     * MySQL and MariaDB. Each updated value is bound again: MySQL 8.0.20 deprecates the `VALUES()` function, and
-     * MariaDB has no row alias to replace it.
-     *
-     * @param array<string, int|float|string|bool|null> $values The identity first, then the row.
-     *
-     * @throws InvalidArgumentException When an identifier is malformed.
-     */
-    private function upsertOnDuplicateKey(string $table, array $values, string $idField): CompiledWrite
-    {
-        $assignments = [];
-        $parameters = array_values($values);
-        foreach ($values as $column => $value) {
-            if ($column === $idField) {
-                continue;
-            }
-
-            $assignments[] = $this->dialect->quoteIdentifier($column) . ' = ?';
-            $parameters[] = $value;
-        }
-
-        return new CompiledWrite(
-            $this->insertSql($table, $values) . ' ON DUPLICATE KEY UPDATE ' . implode(', ', $assignments),
-            $parameters,
         );
     }
 

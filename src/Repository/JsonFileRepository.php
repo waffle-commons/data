@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Waffle\Commons\Data\Repository;
 
 use Generator;
+use IgorPhp\IgorBundle\Attribute\WorkerSafe;
 use InvalidArgumentException;
 use Throwable;
 use Waffle\Commons\Contracts\Data\Mapper\DataMapperInterface;
@@ -17,6 +18,7 @@ use Waffle\Commons\Data\Query\Query;
 use Waffle\Commons\Data\Storage\JsonFileStore;
 use Waffle\Commons\Data\Telemetry\QueryTracer;
 
+use function array_first;
 use function array_values;
 
 /**
@@ -38,6 +40,9 @@ final class JsonFileRepository implements WritableRepositoryInterface
     /** @var PropertyHookHydrator<T> */
     private readonly PropertyHookHydrator $hydrator;
 
+    #[WorkerSafe(
+        reason: 'set by the constructor, or on the fresh clone withTracer() returns; a repository the container shares never reassigns it',
+    )]
     private QueryTracer $queryTracer;
 
     /**
@@ -97,6 +102,7 @@ final class JsonFileRepository implements WritableRepositoryInterface
      *
      * @throws \Waffle\Commons\Contracts\Data\Exception\DatabaseExceptionInterface
      * @throws \Waffle\Commons\Contracts\Exception\Validation\ValidationExceptionInterface
+     * @throws \InvalidArgumentException When a null operand comes with an operator other than = and <> (D-094).
      */
     private function runFind(QueryInterface $query): array
     {
@@ -123,7 +129,7 @@ final class JsonFileRepository implements WritableRepositoryInterface
         $span = $this->queryTracer->open('findOne');
 
         try {
-            return $this->runFind($bounded)[0] ?? null;
+            return array_first($this->runFind($bounded));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -155,6 +161,7 @@ final class JsonFileRepository implements WritableRepositoryInterface
      *
      * @throws \Waffle\Commons\Contracts\Data\Exception\DatabaseExceptionInterface
      * @throws \Waffle\Commons\Contracts\Exception\Validation\ValidationExceptionInterface
+     * @throws \InvalidArgumentException When a null operand comes with an operator other than = and <> (D-094).
      */
     private function runStream(QueryInterface $query): Generator
     {

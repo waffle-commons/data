@@ -6,6 +6,7 @@ namespace WaffleTests\Commons\Data\Hydrator;
 
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Waffle\Commons\Contracts\Exception\Validation\ValidationExceptionInterface;
 use Waffle\Commons\Data\Exception\ValidationException;
 use Waffle\Commons\Data\Hydrator\PropertyHookHydrator;
@@ -174,6 +175,41 @@ final class PropertyHookHydratorTest extends AbstractTestCase
         $this->expectException(ValidationException::class);
 
         $hydrator->hydrate([]);
+    }
+
+    /**
+     * One rejected row per throw site of the hydrator (D-101).
+     *
+     * @return iterable<string, array{class-string, array<string, int|float|string|bool|null>}>
+     */
+    public static function rejectedRows(): iterable
+    {
+        yield 'a missing required field' => [ScalarsDto::class, ['f' => 1.0, 's' => 'x', 'b' => true]];
+        yield 'null into a non-nullable field' => [
+            ScalarsDto::class,
+            ['i' => null, 'f' => 1.0, 's' => 'x', 'b' => true],
+        ];
+        yield 'a value of the wrong type' => [ScalarsDto::class, ['i' => 'nope', 'f' => 1.0, 's' => 'x', 'b' => true]];
+        yield 'a non-validation failure in a hook' => [HookThrowsPlainDto::class, ['value' => -1]];
+        yield 'a target without a constructor' => [NoConstructorDto::class, []];
+    }
+
+    /**
+     * D-101 (M-kernel-23): every rejection carries 422, the code of every validation failure of the
+     * framework; data's ValidationException passed 0.
+     *
+     * @param class-string                              $target
+     * @param array<string, int|float|string|bool|null> $row
+     */
+    #[DataProvider('rejectedRows')]
+    public function testEveryRejectionCarriesTheCode422(string $target, array $row): void
+    {
+        try {
+            new PropertyHookHydrator($target)->hydrate($row);
+            self::fail('Expected a validation failure.');
+        } catch (ValidationExceptionInterface $exception) {
+            self::assertSame(422, $exception->getCode());
+        }
     }
 
     public function testNonExistentTargetIsRejected(): void

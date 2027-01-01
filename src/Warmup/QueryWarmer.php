@@ -9,12 +9,12 @@ use Waffle\Commons\Contracts\Data\Query\QueryInterface;
 use Waffle\Commons\Contracts\Data\Warmup\DataWarmerInterface;
 use Waffle\Commons\Data\Compiler\SQLCompiler;
 use Waffle\Commons\Data\Exception\WarmupException;
+use Waffle\Commons\Utils\File\AtomicFile;
 
-// NOTE: the filesystem / OPcache helpers (file_put_contents, rename, unlink,
-// is_file, function_exists, ini_get, opcache_compile_file) are deliberately
-// NOT imported: unqualified calls resolve through the namespace first, which
-// lets the test suite intercept them (php-mock) to cover the failure branches
-// without touching the real filesystem.
+// NOTE: the OPcache helpers (function_exists, ini_get, opcache_compile_file) are
+// deliberately NOT imported: unqualified calls resolve through the namespace first,
+// which lets the test suite intercept them (php-mock). The artifact itself is written
+// through utils' AtomicFile.
 use function count;
 use function dirname;
 use function filter_var;
@@ -94,17 +94,15 @@ final readonly class QueryWarmer implements DataWarmerInterface
             . var_export($compiled, true)
             . ";\n";
 
-        $temporary = $this->cacheFile . '.tmp';
-        if (file_put_contents($temporary, $payload) === false) {
-            throw new WarmupException(sprintf('Unable to write the warmup artifact "%s".', $temporary));
+        // Whole or not at all (utils' AtomicFile: an unpredictable temporary name, removed on failure).
+        try {
+            $written = AtomicFile::write($this->cacheFile, $payload);
+        } catch (\Random\RandomException) {
+            $written = false;
         }
 
-        if (!rename($temporary, $this->cacheFile)) {
-            if (is_file($temporary)) {
-                unlink($temporary);
-            }
-
-            throw new WarmupException(sprintf('Unable to publish the warmup artifact "%s".', $this->cacheFile));
+        if (!$written) {
+            throw new WarmupException(sprintf('Unable to write the warmup artifact "%s".', $this->cacheFile));
         }
 
         // Compile straight into OPcache shared memory so the first request after

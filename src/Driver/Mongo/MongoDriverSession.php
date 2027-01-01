@@ -24,20 +24,38 @@ use Waffle\Commons\Data\Hydrator\RowNormaliser;
  * (rightly) be rejected as a poisoned value — store an explicit scalar id field
  * instead. Every driver failure is rethrown as a {@see DatabaseException}
  * (RFC-022 §7.3).
+ *
+ * Every find carries a server time limit (`maxTimeMS`), so a query the server
+ * cannot answer quickly, a costly `$regex` on a large collection for one, is
+ * stopped by the server rather than holding its CPU and the worker.
  */
 final class MongoDriverSession implements MongoSessionInterface
 {
+    /** The default server time limit of a find, in milliseconds. */
+    public const int DEFAULT_MAX_TIME_MS = 30_000;
+
+    /**
+     * @param int $maxTimeMs Server time limit of each find, in milliseconds
+     *                       (`maxTimeMS`); 0 sets none.
+     *
+     * @throws DatabaseException When $maxTimeMs is negative.
+     */
     public function __construct(
         private readonly Manager $manager,
         private readonly string $database,
         private readonly RowNormaliser $normaliser = new RowNormaliser(),
-    ) {}
+        private readonly int $maxTimeMs = self::DEFAULT_MAX_TIME_MS,
+    ) {
+        if ($maxTimeMs < 0) {
+            throw new DatabaseException('The Mongo find time limit cannot be negative.');
+        }
+    }
 
     /**
      * @return list<array<string, int|float|string|bool|null>>
      *
-     * @throws DatabaseException When the query fails or a document is not a flat
-     *         scalar row.
+     * @throws DatabaseException When the query fails, runs past the time limit,
+     *         or a document is not a flat scalar row.
      */
     #[\Override]
     #[WorkerSafe(
@@ -133,6 +151,10 @@ final class MongoDriverSession implements MongoSessionInterface
 
         if ($query->options->skip !== null) {
             $options['skip'] = $query->options->skip;
+        }
+
+        if ($this->maxTimeMs > 0) {
+            $options['maxTimeMS'] = $this->maxTimeMs;
         }
 
         return $options;

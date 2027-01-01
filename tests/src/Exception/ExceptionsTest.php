@@ -104,6 +104,20 @@ final class ExceptionsTest extends AbstractTestCase
         self::assertNull(new ValidationException('bad')->getField());
     }
 
+    /**
+     * D-101 (M-kernel-23): data keeps its own class (decision 8.5 of 2026-12-05) and passes 422, the
+     * status the error renderer answers, as utils' ValidationException does; it passed 0.
+     */
+    public function testValidationExceptionCarriesTheCode422OfEveryValidationFailure(): void
+    {
+        $cause = new RuntimeException('hook failed');
+        $exception = new ValidationException('bad', 'email', $cause);
+
+        self::assertSame(422, $exception->getCode());
+        self::assertSame(422, new ValidationException('bad')->getCode());
+        self::assertSame($cause, $exception->getPrevious());
+    }
+
     public function testSecurityPathViolationIsADatabaseException(): void
     {
         $exception = new SecurityPathViolationException('root collection forbidden');

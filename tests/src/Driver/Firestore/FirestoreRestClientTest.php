@@ -17,6 +17,8 @@ use Waffle\Commons\Data\Driver\Firestore\FirestoreRestClient;
 use Waffle\Commons\Data\Exception\DatabaseException;
 use WaffleTests\Commons\Data\AbstractTestCase;
 
+use function array_fill;
+
 #[CoversClass(FirestoreRestClient::class)]
 final class FirestoreRestClientTest extends AbstractTestCase
 {
@@ -78,6 +80,49 @@ final class FirestoreRestClientTest extends AbstractTestCase
         $this->client('{}')->deleteDocument('p', '1');
 
         $this->addToAssertionCount(1);
+    }
+
+    public function testIdAndPathNeverReachTheRequestUri(): void
+    {
+        $uris = [];
+        $bodies = [];
+
+        $requestFactory = $this->createStub(RequestFactoryInterface::class);
+        $requestFactory
+            ->method('createRequest')
+            ->willReturnCallback(function (string $method, string $uri) use (&$uris): RequestInterface {
+                $uris[] = $method . ' ' . $uri;
+
+                return $this->configuredRequest();
+            });
+
+        $streamFactory = $this->createStub(StreamFactoryInterface::class);
+        $streamFactory
+            ->method('createStream')
+            ->willReturnCallback(function (string $content) use (&$bodies): StreamInterface {
+                $bodies[] = $content;
+
+                return $this->createStub(StreamInterface::class);
+            });
+
+        $body = $this->createStub(StreamInterface::class);
+        $body->method('__toString')->willReturn('{"id":"x","document":null}');
+        $response = $this->createStub(ResponseInterface::class);
+        $response->method('getStatusCode')->willReturn(200);
+        $response->method('getBody')->willReturn($body);
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn($response);
+
+        $rest = new FirestoreRestClient($client, $requestFactory, $streamFactory, 'https://fs.example.test/v1');
+        $rest->getDocument('a/b', 'x?y#z');
+        $rest->setDocument('a/b', 'x?y#z', ['name' => 'ada']);
+        $rest->deleteDocument('a/b', 'x?y#z');
+
+        // The id and the collection path travel only as JSON values, never in the URL.
+        self::assertSame(array_fill(0, 3, 'POST https://fs.example.test/v1'), $uris);
+        foreach ($bodies as $sent) {
+            self::assertStringContainsString('"path":"a\\/b","id":"x?y#z"', $sent);
+        }
     }
 
     public function testNonOkStatusIsRejected(): void

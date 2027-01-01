@@ -185,7 +185,8 @@ final class GraphQLExecutor
     }
 
     /**
-     * @param array<array-key, mixed> $errors
+     * The decoded `errors` list is untrusted JSON: only a string `message` on its
+     * first entry is read, every other shape gives a fixed text.
      */
     private function firstErrorMessage(array $errors): string
     {

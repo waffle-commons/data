@@ -7,9 +7,11 @@ namespace WaffleTests\Commons\Data\Compiler;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Waffle\Commons\Contracts\Data\Enum\Operator;
 use Waffle\Commons\Data\Compiler\CompiledFirestoreQuery;
 use Waffle\Commons\Data\Compiler\FirestoreCompiler;
 use Waffle\Commons\Data\Compiler\FirestoreScope;
+use Waffle\Commons\Data\Query\Comparison;
 use Waffle\Commons\Data\Query\Criteria;
 use Waffle\Commons\Data\Query\Query;
 use WaffleTests\Commons\Data\AbstractTestCase;
@@ -23,6 +25,17 @@ use const JSON_THROW_ON_ERROR;
 #[CoversClass(CompiledFirestoreQuery::class)]
 final class FirestoreCompilerTest extends AbstractTestCase
 {
+    public function testANullOperandWithAnyOtherOperatorIsRejected(): void
+    {
+        // D-094: Firestore tests for null with == and != only.
+        $this->expectException(InvalidArgumentException::class);
+
+        new FirestoreCompiler()->compile(
+            Query::select()->where(new Comparison('rank', Operator::GreaterThan, [null])),
+            FirestoreScope::public('app', 'posts'),
+        );
+    }
+
     public function testPublicScopeBuildsIsolatedPath(): void
     {
         $scope = FirestoreScope::public('app-42', 'articles');

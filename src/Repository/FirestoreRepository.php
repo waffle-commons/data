@@ -23,6 +23,8 @@ use Waffle\Commons\Data\Exception\UnauthenticatedAccessException;
 use Waffle\Commons\Data\Hydrator\PropertyHookHydrator;
 use Waffle\Commons\Data\Telemetry\QueryTracer;
 
+use function array_first;
+
 /**
  * Stateless Firestore repository (RFC-022 §3 + §4.2) enforcing the three
  * document-store guardrails by construction:
@@ -51,6 +53,9 @@ final class FirestoreRepository implements WritableRepositoryInterface
 
     private readonly InMemoryEvaluator $evaluator;
 
+    #[WorkerSafe(
+        reason: 'set by the constructor, or on the fresh clone withTracer() returns; a repository the container shares never reassigns it',
+    )]
     private QueryTracer $queryTracer;
 
     /**
@@ -190,6 +195,7 @@ final class FirestoreRepository implements WritableRepositoryInterface
      *
      * @throws \Waffle\Commons\Contracts\Data\Exception\DatabaseExceptionInterface
      * @throws \Waffle\Commons\Contracts\Exception\Validation\ValidationExceptionInterface
+     * @throws \InvalidArgumentException When a null operand comes with an operator other than = and <> (D-094).
      */
     private function runFind(QueryInterface $query): array
     {
@@ -231,7 +237,7 @@ final class FirestoreRepository implements WritableRepositoryInterface
         $span = $this->queryTracer->open('findOne');
 
         try {
-            return $this->runFind($query)[0] ?? null;
+            return array_first($this->runFind($query));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
@@ -273,7 +279,7 @@ final class FirestoreRepository implements WritableRepositoryInterface
         try {
             $this->assertAuthenticated();
 
-            $row = $this->client->getDocument($this->scope->path, (string) $id);
+            $row = $this->client->getDocument($this->scope->path, self::documentId($id));
 
             return $row === null ? null : $this->hydrator->hydrate($row);
         } catch (Throwable $error) {
@@ -300,7 +306,7 @@ final class FirestoreRepository implements WritableRepositoryInterface
             $id = $this->mapper->identify($entity);
             $this->client->setDocument(
                 $this->scope->path,
-                $id === null ? null : (string) $id,
+                $id === null ? null : self::documentId($id),
                 $this->mapper->toRow($entity),
             );
         } catch (Throwable $error) {
@@ -327,11 +333,26 @@ final class FirestoreRepository implements WritableRepositoryInterface
                 throw new InvalidArgumentException('Cannot delete an entity that carries no identity.');
             }
 
-            $this->client->deleteDocument($this->scope->path, (string) $id);
+            $this->client->deleteDocument($this->scope->path, self::documentId($id));
         } catch (Throwable $error) {
             $this->queryTracer->fail($span, $error);
         } finally {
             $span->end();
+        }
+    }
+
+    /**
+     * Rule 1 — a document id is one path segment, validated like the scope's
+     * own segments before any client call, so no id can leave the scope.
+     *
+     * @throws SecurityPathViolationException When the id is blank or malformed.
+     */
+    private static function documentId(int|string $id): string
+    {
+        try {
+            return FirestoreScope::documentId((string) $id);
+        } catch (InvalidArgumentException $error) {
+            throw new SecurityPathViolationException($error->getMessage(), null, $error);
         }
     }
 

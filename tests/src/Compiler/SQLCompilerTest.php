@@ -34,6 +34,42 @@ final class SQLCompilerTest extends AbstractTestCase
         self::assertSame(['active'], $compiled->parameters);
     }
 
+    public function testANullOperandTestsForNull(): void
+    {
+        // D-094: `= ?` bound to null would match no row.
+        $query = Query::select('id')
+            ->from('users')
+            ->where(Criteria::eq('deleted_at', null), Criteria::neq('email', null));
+
+        $compiled = new SQLCompiler()->compile($query);
+
+        self::assertSame('SELECT `id` FROM `users` WHERE `deleted_at` IS NULL AND `email` IS NOT NULL', $compiled->sql);
+        self::assertSame([], $compiled->parameters);
+    }
+
+    public function testANullOperandWithAnyOtherOperatorIsRejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('valid only with = or <>');
+
+        new SQLCompiler()->compile(
+            Query::select()
+                ->from('users')
+                ->where(new Comparison('age', Operator::GreaterThan, [null])),
+        );
+    }
+
+    public function testANullAmongSetValuesIsRejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new SQLCompiler()->compile(
+            Query::select()
+                ->from('users')
+                ->where(new Comparison('id', Operator::In, [1, null])),
+        );
+    }
+
     public function testEmptyProjectionSelectsStar(): void
     {
         $compiled = new SQLCompiler()->compile(Query::select()->from('users'));

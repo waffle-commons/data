@@ -141,6 +141,54 @@ final class RedisCircuitStateStorageTest extends AbstractTestCase
         static::assertSame(CircuitState::Closed, $storage->record('up', $policy, false)->state);
     }
 
+    public function testADeadUpstreamOpensTheCircuitWhateverTheHealthyCallsBefore(): void
+    {
+        $storage = $this->storage();
+        $policy = new CircuitBreakerPolicy(50, 4, 60, 30, 1);
+        $this->record($storage, $policy, true, 100);
+
+        static::assertSame(CircuitState::Closed, $this->record($storage, $policy, false, 9));
+        static::assertSame(CircuitState::Open, $this->record($storage, $policy, false, 1), 'ten failures in a row');
+    }
+
+    public function testASuccessEndsARunOfFailures(): void
+    {
+        $storage = $this->storage();
+        $policy = new CircuitBreakerPolicy(50, 4, 60, 30, 1);
+        $this->record($storage, $policy, true, 100);
+        $this->record($storage, $policy, false, 9);
+        $this->record($storage, $policy, true, 1);
+
+        static::assertSame(CircuitState::Closed, $this->record($storage, $policy, false, 9));
+        static::assertSame(CircuitState::Open, $this->record($storage, $policy, false, 1));
+    }
+
+    public function testARunOfFailuresIsAtLeastTheMinimumCallsLong(): void
+    {
+        $storage = $this->storage();
+        $policy = new CircuitBreakerPolicy(50, 12, 60, 30, 1);
+        $this->record($storage, $policy, true, 100);
+
+        static::assertSame(CircuitState::Closed, $this->record($storage, $policy, false, 11));
+        static::assertSame(CircuitState::Open, $this->record($storage, $policy, false, 1));
+    }
+
+    public function testARunOfFailuresSurvivesTheEndOfAWindowButNotItsLength(): void
+    {
+        $storage = $this->storage();
+        // At a rate of 100 % and 10 calls, only a run can open a circuit whose window has just started again.
+        $policy = new CircuitBreakerPolicy(100, 10, 1, 30, 1);
+        $this->record($storage, $policy, true, 1);
+        usleep(600_000);
+        $this->record($storage, $policy, false, 9);
+        usleep(600_000);
+        static::assertSame(CircuitState::Open, $this->record($storage, $policy, false, 1), 'ten within a second');
+
+        $this->record($storage, $policy, false, 9, 'old');
+        usleep(1_100_000);
+        static::assertSame(CircuitState::Closed, $this->record($storage, $policy, false, 1, 'old'));
+    }
+
     public function testAnUnreachablePoolIsAStorageFailure(): void
     {
         $pool = $this->createStub(RedisConnectionPoolInterface::class);
@@ -158,6 +206,21 @@ final class RedisCircuitStateStorageTest extends AbstractTestCase
         $this->expectException(StateStorageExceptionInterface::class);
 
         new RedisCircuitStateStorage($pool)->record('up', new CircuitBreakerPolicy(), true);
+    }
+
+    /** Records `$times` outcomes, at least one; returns the state the last one left. */
+    private function record(
+        RedisCircuitStateStorage $storage,
+        CircuitBreakerPolicy $policy,
+        bool $success,
+        int $times,
+        string $circuit = 'up',
+    ): CircuitState {
+        for ($i = 1; $i < $times; $i++) {
+            $storage->record($circuit, $policy, $success);
+        }
+
+        return $storage->record($circuit, $policy, $success)->state;
     }
 
     private function storage(): RedisCircuitStateStorage

@@ -17,6 +17,11 @@ use Waffle\Commons\Contracts\Exception\Validation\ValidationExceptionInterface;
  * poisoned record surfaces as an RFC 7807 `422` through the same renderer that
  * handles inbound `#[Dto]` validation — corrupt persisted data is treated with
  * the same rigour as corrupt request input.
+ *
+ * Its code is 422, the status the renderer answers, as utils'
+ * `Waffle\Commons\Utils\Exception\ValidationException` passes. data keeps its own
+ * class: a stored record that fails hydration is a `RuntimeException`, not a
+ * caller error (D-101, decided 2026-12-05). Catch the interface, never this class.
  */
 class ValidationException extends RuntimeException implements ValidationExceptionInterface
 {
@@ -25,7 +30,7 @@ class ValidationException extends RuntimeException implements ValidationExceptio
         private readonly ?string $field = null,
         ?Throwable $previous = null,
     ) {
-        parent::__construct($message, 0, $previous);
+        parent::__construct($message, 422, $previous);
     }
 
     #[\Override]

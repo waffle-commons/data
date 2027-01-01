@@ -27,6 +27,27 @@ final class GraphQLMutationCompilerTest extends AbstractTestCase
         self::assertSame(['object' => ['id' => 1, 'name' => 'ada']], $mutation->variables);
     }
 
+    public function testCompileUpsertInsertsWithOnConflictOnThePrimaryKey(): void
+    {
+        // D-095: update-by-pk wrote nothing for an identity no record held yet.
+        $mutation = $this->compiler()->compileUpsert('people', 'id', 7, ['id' => 7, 'name' => 'ada', 'score' => 9.5]);
+
+        self::assertSame(
+            'mutation Upsert($object: people_insert_input!) { insert_people_one(object: $object, '
+            . 'on_conflict: {constraint: people_pkey, update_columns: [name, score]}) { id } }',
+            $mutation->query,
+        );
+        self::assertSame(['object' => ['id' => 7, 'name' => 'ada', 'score' => 9.5]], $mutation->variables);
+    }
+
+    public function testCompileUpsertRejectsAColumnThatIsNotAGraphQLName(): void
+    {
+        // The column list is written into the document: a hostile name never reaches it.
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->compiler()->compileUpsert('people', 'id', 7, ['name]) { id } evil' => 'x']);
+    }
+
     public function testCompileUpdateBindsPkAndSetVariables(): void
     {
         $mutation = $this->compiler()->compileUpdate('people', 'id', 7, ['name' => 'ada']);

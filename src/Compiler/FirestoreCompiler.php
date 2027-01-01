@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Data\Compiler;
 
+use InvalidArgumentException;
 use Waffle\Commons\Contracts\Data\Enum\Operator;
 use Waffle\Commons\Contracts\Data\Query\ComparisonInterface;
 use Waffle\Commons\Contracts\Data\Query\QueryInterface;
@@ -25,12 +26,17 @@ use Waffle\Commons\Contracts\Data\Query\QueryInterface;
  */
 final class FirestoreCompiler
 {
+    /**
+     * @throws InvalidArgumentException When a null operand comes with an operator other than = and <> (D-094).
+     */
     public function compile(QueryInterface $query, FirestoreScope $scope): CompiledFirestoreQuery
     {
         $filters = [];
         $requiresInMemory = false;
 
         foreach ($query->criteria as $comparison) {
+            // Firestore tests for null with == and !=; a null operand with any other operator is refused (D-094).
+            NullOperand::check($comparison);
             if ($this->isServerSafe($comparison)) {
                 $filters[] = $this->serverFilter($comparison);
 
